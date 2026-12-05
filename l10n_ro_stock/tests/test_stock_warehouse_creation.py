@@ -49,12 +49,30 @@ class TestStockWarehouseCreation(AccountTestInvoicingCommon):
         self.assertTrue(usage_type.code, "internal")
         self.assertTrue(usage_type.default_location_src_id, wh_stock_loc)
         self.assertTrue(usage_type.default_location_dest_id, usage_loc)
+        # 20.0: sequence_code is the prefix of the sequence
+        self.assertEqual(consume_type.sequence_code, "ROW/CONS/")
+        self.assertEqual(usage_type.sequence_code, "ROW/USAGE/")
+        self.assertEqual(consume_type.barcode, "ROW-CONSUME")
+
+    def test_warehouse_code_change_updates_barcode(self):
+        warehouse = self.warehouse_obj.create(
+            {"name": "Warehouse Romania", "code": "ROW"}
+        )
+        warehouse.code = "WRO"
+        self.assertEqual(warehouse.l10n_ro_consume_type_id.barcode, "WRO-CONSUME")
+        self.assertEqual(warehouse.l10n_ro_usage_type_id.barcode, "WRO-USAGE")
 
     def test_warehouse_rename(self):
         warehouse = self.warehouse_obj.create(
             {"name": "Warehouse Romania", "code": "ROW"}
         )
         warehouse._update_name_and_code(new_name="Warehouse", new_code="WRO")
+        self.assertEqual(
+            warehouse.l10n_ro_consume_type_id.sequence_id.prefix, "WRO/CONS/"
+        )
+        self.assertEqual(
+            warehouse.l10n_ro_usage_type_id.sequence_id.prefix, "WRO/USAGE/"
+        )
 
     def test_create_product(self):
         product = self.env["product.product"].create(

@@ -20,10 +20,11 @@ class StockWarehouse(models.Model):
     def _get_picking_type_update_values(self):
         res = super()._get_picking_type_update_values()
         if self.is_l10n_ro_record:
+            code = self.code.replace(" ", "").upper()
             if self.company_id.l10n_ro_consume_location_id:
-                res.update({"l10n_ro_consume_type_id": {}})
+                res.update({"l10n_ro_consume_type_id": {"barcode": code + "-CONSUME"}})
             if self.company_id.l10n_ro_usage_location_id:
-                res.update({"l10n_ro_usage_type_id": {}})
+                res.update({"l10n_ro_usage_type_id": {"barcode": code + "-USAGE"}})
         return res
 
     def _get_picking_type_create_values(self, max_sequence):
@@ -45,7 +46,6 @@ class StockWarehouse(models.Model):
                             "default_location_dest_id": consume_location.id,  # noqa
                             "sequence": max_sequence + 6,
                             "barcode": self.code.replace(" ", "").upper() + "-CONSUME",
-                            "sequence_code": "CONS",
                             "company_id": self.company_id.id,
                         }
                     }
@@ -62,7 +62,6 @@ class StockWarehouse(models.Model):
                             "default_location_dest_id": usage_location.id,  # noqa
                             "sequence": max_sequence + 7,
                             "barcode": self.code.replace(" ", "").upper() + "-USAGE",
-                            "sequence_code": "USAGE",
                             "company_id": self.company_id.id,
                         },
                     }
@@ -72,18 +71,20 @@ class StockWarehouse(models.Model):
 
     def _get_sequence_values(self, name=False, code=False):
         sequences = super()._get_sequence_values(name=name, code=code)
+        name = name or self.name
+        code = code or self.code
         if self.is_l10n_ro_record:
             sequences.update(
                 {
                     "l10n_ro_consume_type_id": {
-                        "name": self.name + " " + self.env._("Sequence Consume"),
-                        "prefix": self.code + "/CONS/",
+                        "name": name + " " + self.env._("Sequence Consume"),
+                        "prefix": code + "/CONS/",
                         "padding": 5,
                         "company_id": self.company_id.id,
                     },
                     "l10n_ro_usage_type_id": {
-                        "name": self.name + " " + self.env._("Sequence Usage Giving"),
-                        "prefix": self.code + "/USAGE/",
+                        "name": name + " " + self.env._("Sequence Usage Giving"),
+                        "prefix": code + "/USAGE/",
                         "padding": 5,
                         "company_id": self.company_id.id,
                     },
@@ -95,11 +96,11 @@ class StockWarehouse(models.Model):
         res = super()._update_name_and_code(new_name, new_code)
         ro_whs = self.filtered("is_l10n_ro_record")
         for warehouse in ro_whs:
-            sequence_data = warehouse._get_sequence_values()
-            warehouse.l10n_ro_consume_type_id.sequence_id.write(
+            sequence_data = warehouse._get_sequence_values(name=new_name, code=new_code)
+            warehouse.l10n_ro_consume_type_id.sequence_id.sudo().write(
                 sequence_data["l10n_ro_consume_type_id"]
             )
-            warehouse.l10n_ro_usage_type_id.sequence_id.write(
+            warehouse.l10n_ro_usage_type_id.sequence_id.sudo().write(
                 sequence_data["l10n_ro_usage_type_id"]
             )
         return res
