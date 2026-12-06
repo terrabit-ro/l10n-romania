@@ -200,6 +200,19 @@ Performance notes
 Changelog
 =========
 
+19.0.1.18.2
+-----------
+
+- Fix the 19.0.0.1.0 migration script marking
+  ``l10n_ro_stock_account_notice`` as installed on databases where the
+  module was not installed (never installed, or already uninstalled by
+  another migration script). The state was forced to ``installed`` for
+  every row, but only the modules found as not uninstalled were then
+  uninstalled, so Odoo logged "Some modules are not loaded" at every
+  start. Only the modules really installed are now marked to remove, and
+  a new migration script uninstalls the module on the databases already
+  left in that state.
+
 19.0.1.18.1
 -----------
 
