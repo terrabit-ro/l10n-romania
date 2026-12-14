@@ -1,3 +1,15 @@
+## 19.0.1.18.3
+
+- Fix the value of a product (`total_value`) and the remaining quantity of its
+  incoming moves being zero when the stock sits in a sublocation while the
+  header of the move still points to the parent location, as on moves done
+  before the header was aligned with its lines, or moves whose lines go to
+  several sublocations. The per-location FIFO took only the locations of the
+  move headers, where the quantity counted strictly is zero, so the goods in
+  the sublocation were never valued. The locations of the move lines are now
+  taken into account too, in the value of the product, in the FIFO stack of a
+  location and in the remaining quantity of a move.
+
 ## 19.0.1.18.2
 
 - Fix the 19.0.0.1.0 migration script marking `l10n_ro_stock_account_notice`
