@@ -57,11 +57,18 @@ class ProductProduct(models.Model):
         ]
         if at_date:
             domain.append(("date", "<=", at_date))
-        move_obj = self.env["stock.move"].sudo()
         locations = self.env["stock.location"]
-        for location_field in ("location_id", "location_dest_id"):
-            for (location,) in move_obj._read_group(domain, groupby=[location_field]):
-                locations |= location
+        # The locations of the move lines are where the goods really are: the
+        # header of a move can point to a parent location (moves done before
+        # the header was aligned with its lines, or lines going to several
+        # sublocations), and the stock there would be left out of the value.
+        for model_name in ("stock.move", "stock.move.line"):
+            model_obj = self.env[model_name].sudo()
+            for location_field in ("location_id", "location_dest_id"):
+                for (location,) in model_obj._read_group(
+                    domain, groupby=[location_field]
+                ):
+                    locations |= location
         product = self.sudo(False)._with_valuation_context()
         if at_date:
             product = product.with_context(to_date=at_date)
@@ -300,7 +307,15 @@ class ProductProduct(models.Model):
         if at_date:
             moves_domain &= Domain([("date", "<=", at_date)])
         if location:
-            moves_domain &= Domain([("location_dest_id", "=", location.id)])
+            # Match the location of the lines too, not only the one of the move
+            # header, so a move whose header points to a parent location still
+            # feeds the stack of the sublocation holding its goods.
+            moves_domain &= Domain.OR(
+                [
+                    Domain([("location_dest_id", "=", location.id)]),
+                    Domain([("move_line_ids.location_dest_id", "=", location.id)]),
+                ]
+            )
         if external_location:
             moves_domain &= Domain([("is_out", "=", True)])
         else:

@@ -73,14 +73,16 @@ class StockMove(models.Model):
         ro_fifo_moves.fetch(["location_dest_id", "product_id"])
         for move in ro_fifo_moves:
             move.remaining_qty = 0
-            if move.location_dest_id._should_be_valued():
-                location = move.location_dest_id
+            # The header of the move can point to a parent location while its
+            # lines went to a sublocation: look at both.
+            locations = move.location_dest_id | move.move_line_ids.location_dest_id
+            for location in locations.filtered(lambda loc: loc._should_be_valued()):
                 remaining_by_product = move.product_id._get_remaining_moves_ro(
                     location=location
                 )
-                move.remaining_qty = remaining_by_product.get(move.product_id, {}).get(
-                    move, 0
-                )
+                move.remaining_qty += remaining_by_product.get(
+                    move.product_id, {}
+                ).get(move, 0)
         return res
 
     def search_remaining_qty(self, operator, value):
