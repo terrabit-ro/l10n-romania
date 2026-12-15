@@ -190,11 +190,16 @@ class ResPartner(models.Model):
 
         result = {}
 
+        resjson = None
         if (
-            res.status_code == 200
+            res.status_code in (200, 404)
             and res.headers.get("content-type") == "application/json"
         ):
             resjson = res.json()
+            # 404 with "notFound" in the body: ANAF knows none of the requested CUIs
+            if res.status_code == 404 and "notFound" not in resjson:
+                resjson = None
+        if resjson is not None:
             if type(cod) in [list, tuple]:
                 result = resjson
             else:

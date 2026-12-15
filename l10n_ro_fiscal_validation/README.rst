@@ -1,7 +1,3 @@
-.. image:: https://odoo-community.org/readme-banner-image
-   :target: https://odoo-community.org/get-involved?utm_source=readme
-   :alt: Odoo Community Association
-
 ===========================
 Romania - Fiscal Validation
 ===========================
@@ -17,7 +13,7 @@ Romania - Fiscal Validation
 .. |badge1| image:: https://img.shields.io/badge/maturity-Mature-brightgreen.png
     :target: https://odoo-community.org/page/development-status
     :alt: Mature
-.. |badge2| image:: https://img.shields.io/badge/license-AGPL--3-blue.png
+.. |badge2| image:: https://img.shields.io/badge/licence-AGPL--3-blue.png
     :target: http://www.gnu.org/licenses/agpl-3.0-standalone.html
     :alt: License: AGPL-3
 .. |badge3| image:: https://img.shields.io/badge/github-OCA%2Fl10n--romania-lightgray.png?logo=github
@@ -56,6 +52,18 @@ Usage
 =====
 
 A cron is set to update partners daily.
+
+Changelog
+=========
+
+18.0.1.3.1 (2026-12-15)
+-----------------------
+
+- The daily update uses the ANAF synchronous service v9: the
+  asynchronous one no longer answers, so no partner was updated. At most
+  100 VAT numbers are sent per request, one request per second.
+- A refused request is written in the log, and the VAT numbers unknown
+  to ANAF no longer raise an error.
 
 Bug Tracker
 ===========

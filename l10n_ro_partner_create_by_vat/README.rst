@@ -1,7 +1,3 @@
-.. image:: https://odoo-community.org/readme-banner-image
-   :target: https://odoo-community.org/get-involved?utm_source=readme
-   :alt: Odoo Community Association
-
 ===============================
 Romania - Partner Create by VAT
 ===============================
@@ -17,7 +13,7 @@ Romania - Partner Create by VAT
 .. |badge1| image:: https://img.shields.io/badge/maturity-Mature-brightgreen.png
     :target: https://odoo-community.org/page/development-status
     :alt: Mature
-.. |badge2| image:: https://img.shields.io/badge/license-AGPL--3-blue.png
+.. |badge2| image:: https://img.shields.io/badge/licence-AGPL--3-blue.png
     :target: http://www.gnu.org/licenses/agpl-3.0-standalone.html
     :alt: License: AGPL-3
 .. |badge3| image:: https://img.shields.io/badge/github-OCA%2Fl10n--romania-lightgray.png?logo=github
@@ -83,6 +79,15 @@ Usage
 
 Put the VAT number in the partner's form and if it's a romanian company,
 it will fetch data available on ANAF website.
+
+Changelog
+=========
+
+18.0.0.6.1 (2026-12-15)
+-----------------------
+
+- A VAT number unknown to ANAF gives the message that the company was
+  not found, instead of a request error: ANAF answers 404 in this case.
 
 Bug Tracker
 ===========
