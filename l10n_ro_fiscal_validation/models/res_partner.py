@@ -21,8 +21,13 @@ headers = {
     "Content-Type": "application/json;",
 }
 
-ANAF_BULK_URL = "https://webservicesp.anaf.ro/AsynchWebService/api/v/ws/tva"
+# ANAF synchronous service. The asynchronous one (AsynchWebService v8) no longer
+# answers; its two-step protocol is kept for a custom ``anaf_bulk_url``.
+# https://static.anaf.ro/static/10/Anaf/Informatii_R/Servicii_web/doc_WS_V9.txt
+ANAF_BULK_URL = "https://webservicesp.anaf.ro/api/PlatitorTvaRest/v9/tva"
 ANAF_CORR = "https://webservicesp.anaf.ro/AsynchWebService/api/v8/ws/tva?id=%s"
+# ANAF limits: 100 VAT numbers per request, one request per second
+ANAF_BULK_NUMBER = 100
 
 
 class ResPartner(models.Model):
@@ -46,12 +51,16 @@ class ResPartner(models.Model):
             anaf_dict.append(partner.l10n_ro_vat_number)
         chunk = []
         chunks = []
-        # Process 500 vat numbers once
-        max_no = int(get_param("l10n_ro_fiscal_validation.anaf_bulk_number", 499))
+        # Process at most 100 vat numbers once
+        max_no = int(
+            get_param("l10n_ro_fiscal_validation.anaf_bulk_number", ANAF_BULK_NUMBER)
+        )
         for position in range(0, len(anaf_dict), max_no):
             chunk = anaf_dict[position : position + max_no]
             chunks.append(chunk)
-        for chunk in chunks:
+        for index, chunk in enumerate(chunks):
+            if index:
+                time.sleep(1)
             anaf_ask = []
             for item in chunk:
                 if item:
@@ -60,41 +69,47 @@ class ResPartner(models.Model):
                 res = requests.post(
                     anaf_url, json=anaf_ask, headers=headers, timeout=30
                 )
-                if res.status_code == 200:
-                    result = {}
+                result = {}
+                try:
+                    result = res.json()
+                except Exception:
+                    _logger.debug("ANAF sync: the response is not JSON")
+                # 404 with "notFound": ANAF knows none of the CUIs
+                if not result or (res.status_code != 200 and "notFound" not in result):
+                    _logger.warning(
+                        "ANAF sync not working: status %s, response %s",
+                        res.status_code,
+                        res.text[:200],
+                    )
+                    continue
+
+                if result.get("correlationId"):
+                    time.sleep(3)
+                    resp = False
                     try:
-                        result = res.json()
-                    except Exception:
-                        _logger.warning(f"ANAF sync not working: {res.content}")
+                        resp = requests.get(
+                            anaf_corr % result["correlationId"],
+                            headers=headers,
+                            timeout=30,
+                        )
+                    except Exception as e:
+                        _logger.warning(f"ANAF sync not working: {e}")
+                    if resp and resp.status_code == 200:
+                        result = resp.json()
 
-                    if result.get("correlationId"):
-                        time.sleep(3)
-                        resp = False
-                        try:
-                            resp = requests.get(
-                                anaf_corr % result["correlationId"],
-                                headers=headers,
-                                timeout=30,
-                            )
-                        except Exception as e:
-                            _logger.warning(f"ANAF sync not working: {e}")
-                        if resp and resp.status_code == 200:
-                            result = resp.json()
-
-                    for result_partner in result.get("found", []) + result.get(
-                        "notFound", []
-                    ):
-                        vat = result_partner.get("date_generale").get("cui")
-                        if vat:
-                            partners = self.search(
-                                [
-                                    ("l10n_ro_vat_number", "=", vat),
-                                    ("is_company", "=", True),
-                                ]
-                            )
-                            for partner in partners:
-                                data = partner._Anaf_to_Odoo(result_partner)
-                                partner.update(data)
+                # "notFound" holds only the CUI numbers: nothing to update
+                for result_partner in result.get("found", []):
+                    vat = result_partner.get("date_generale").get("cui")
+                    if vat:
+                        partners = self.search(
+                            [
+                                ("l10n_ro_vat_number", "=", vat),
+                                ("is_company", "=", True),
+                            ]
+                        )
+                        for partner in partners:
+                            data = partner._Anaf_to_Odoo(result_partner)
+                            partner.update(data)
             except Exception as e:
                 _logger.warning(f"ANAF sync not working: {e}")
 
