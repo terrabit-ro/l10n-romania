@@ -605,6 +605,42 @@ class TestStockReport(TransactionCase):
         self.assertEqual(lines_b.filtered("quantity_in").account_id, account_b)
         self.assertFalse(lines_b.filtered("quantity_out"))
 
+        # A delivery leaves on the account of the location it is taken from,
+        # although the value of an outgoing move is positive.
+        for location, account, quantity in (
+            (location_a, account_a, 1),
+            (location_b, account_b, 1),
+        ):
+            picking_type_out = self.env.ref("stock.picking_type_out")
+            customer_location = self.env.ref("stock.stock_location_customers")
+            delivery = self.env["stock.picking"].create(
+                {
+                    "picking_type_id": picking_type_out.id,
+                    "location_id": location.id,
+                    "location_dest_id": customer_location.id,
+                }
+            )
+            self.env["stock.move"].create(
+                {
+                    "product_id": product.id,
+                    "product_uom": product.uom_id.id,
+                    "product_uom_qty": quantity,
+                    "picking_id": delivery.id,
+                    "location_id": location.id,
+                    "location_dest_id": customer_location.id,
+                    "company_id": self.env.company.id,
+                }
+            )
+            delivery.action_confirm()
+            delivery.button_validate()
+            delivery.move_ids.date = date_dt
+            self.assertEqual(delivery.move_ids.state, "done")
+            self.assertGreater(delivery.move_ids.value, 0)
+            self.assertEqual(delivery.move_ids.l10n_ro_account_id, account)
+            self.assertFalse(delivery.move_ids.l10n_ro_transfer_account_id)
+            lines = self._sheet_lines(location, product, date_from, date_to)
+            self.assertEqual(lines.account_id, account)
+
         # The balance carried to the next period stays on the same accounts.
         later_from = fields.Datetime.now() - timedelta(days=1)
         later_to = fields.Datetime.now()
@@ -612,3 +648,109 @@ class TestStockReport(TransactionCase):
         self.assertEqual(balance_a.filtered("quantity_initial").account_id, account_a)
         balance_b = self._sheet_lines(location_b, product, later_from, later_to)
         self.assertEqual(balance_b.filtered("quantity_initial").account_id, account_b)
+
+    def _create_stock_account(self, code, name):
+        return self.env["account.account"].create(
+            {
+                "code": code,
+                "name": name,
+                "account_type": "asset_current",
+                "company_ids": [(4, self.env.company.id)],
+            }
+        )
+
+    def test_account_of_reception_in_progress(self):
+        """The goods are on the stock account, not on the one in progress.
+
+        Both accounts of the entry are of class 3 and have the same amount, so
+        the account is taken from the line that moves the stock.
+        """
+        self.account_valuation.l10n_ro_reception_in_progress_account_id = (
+            self._create_stock_account("327210", "Goods in course of supply")
+        )
+        picking_type = self.env.ref("stock.picking_type_in")
+        supplier_location = self.env.ref("stock.stock_location_suppliers")
+        picking = self.env["stock.picking"].create(
+            {
+                "picking_type_id": picking_type.id,
+                "location_id": supplier_location.id,
+                "location_dest_id": self.location.id,
+                "l10n_ro_reception_in_progress": True,
+            }
+        )
+        self.env["stock.move"].create(
+            {
+                "product_id": self.product_1.id,
+                "product_uom": self.product_1.uom_id.id,
+                "product_uom_qty": 2,
+                "picking_id": picking.id,
+                "location_id": supplier_location.id,
+                "location_dest_id": self.location.id,
+                "company_id": self.env.company.id,
+            }
+        )
+        picking.action_confirm()
+        picking.button_validate()
+        move = picking.move_ids
+        self.assertEqual(move.l10n_ro_move_type, "reception_in_progress")
+        self.assertIn("327210", move.account_move_id.line_ids.account_id.mapped("code"))
+        self.assertEqual(move.l10n_ro_account_id, self.account_valuation)
+
+    def test_account_of_moves_with_equal_values(self):
+        """Each move keeps the account of its product or of its location.
+
+        The moves delivered together share a single entry, so the same amount
+        is found on the stock accounts of the other moves too.
+        """
+        account_material = self._create_stock_account("301210", "Raw materials")
+        self.product_2.categ_id = self.category.copy(
+            {
+                "name": "TEST Materials",
+                "property_stock_valuation_account_id": account_material.id,
+            }
+        )
+        account_b = self._create_stock_account("371210", "Goods location B")
+        location_b = self.env["stock.location"].create(
+            {
+                "name": "Location B",
+                "usage": "internal",
+                "location_id": self.location.location_id.id,
+                "l10n_ro_property_stock_valuation_account_id": account_b.id,
+            }
+        )
+        expected = [
+            (self.product_1, self.location, self.account_valuation),
+            (self.product_1, location_b, account_b),
+            (self.product_2, self.location, account_material),
+        ]
+        for product, location, _account in expected:
+            self.env["stock.quant"]._update_available_quantity(product, location, 5)
+        customer_location = self.env.ref("stock.stock_location_customers")
+        picking = self.env["stock.picking"].create(
+            {
+                "picking_type_id": self.env.ref("stock.picking_type_out").id,
+                "location_id": self.location.location_id.id,
+                "location_dest_id": customer_location.id,
+            }
+        )
+        moves = self.env["stock.move"]
+        for product, location, _account in expected:
+            moves |= self.env["stock.move"].create(
+                {
+                    "product_id": product.id,
+                    "product_uom": product.uom_id.id,
+                    "product_uom_qty": 1,
+                    "picking_id": picking.id,
+                    "location_id": location.id,
+                    "location_dest_id": customer_location.id,
+                    "company_id": self.env.company.id,
+                }
+            )
+        moves._action_confirm(merge=False)
+        moves._action_assign()
+        moves.picked = True
+        moves._action_done()
+        self.assertEqual(len(moves.account_move_id), 1)
+        self.assertEqual(len(set(moves.mapped("value"))), 1)
+        for move, (_product, _location, account) in zip(moves, expected, strict=True):
+            self.assertEqual(move.l10n_ro_account_id, account)

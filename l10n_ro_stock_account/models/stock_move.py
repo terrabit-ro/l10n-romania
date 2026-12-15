@@ -87,30 +87,47 @@ class StockMove(models.Model):
             )
             transfer_account = account
             if move.product_id.categ_id.l10n_ro_stock_account_change:
-                if (
-                    move.value > 0
-                    and loc_dest.l10n_ro_property_stock_valuation_account_id
+                # The value of a move is positive in both directions since 19.0
+                # (the valuation layers of 18.0 were negative on an outgoing
+                # move), so the location holding the stock account is taken from
+                # the direction of the move, not from the sign of its value.
+                stock_location = loc_dest
+                if loc_src.usage == "internal" and loc_dest.usage not in (
+                    "internal",
+                    "transit",
                 ):
-                    account = loc_dest.l10n_ro_property_stock_valuation_account_id
-                if (
-                    move.value < 0
-                    and loc_src.l10n_ro_property_stock_valuation_account_id
-                ):
-                    account = loc_src.l10n_ro_property_stock_valuation_account_id
+                    stock_location = loc_src
+                account = (
+                    stock_location.l10n_ro_property_stock_valuation_account_id
+                    or account
+                )
                 if loc_src.usage == "internal" and loc_dest.usage == "transit":
                     if loc_dest.l10n_ro_property_stock_valuation_account_id:
                         account = loc_dest.l10n_ro_property_stock_valuation_account_id
                     elif loc_dest.company_id.l10n_ro_property_stock_transfer_account_id:
                         account = loc_src.company_id.l10n_ro_property_stock_transfer_account_id  # noqa: E501
             if move.account_move_id and "internal" not in move.l10n_ro_move_type:
-                for account_move in move.account_move_id:
-                    for aml in account_move.line_ids.sorted(
-                        lambda line: line.account_id.code or ""
-                    ):
-                        if aml.account_id.code and aml.account_id.code[0] in ["2", "3"]:
-                            if round(aml.balance, 2) == round(move.value, 2):
-                                account = aml.account_id
-                                break
+                # The stock account is credited when the goods leave the stock and
+                # debited when they enter it. The product and the sign keep out
+                # the other account of the entry (e.g. 327) and the lines of the
+                # other moves, as moves done together share one entry.
+                is_outgoing = (
+                    loc_src.usage == "internal" and loc_dest.usage != "internal"
+                )
+                stock_balance = -move.value if is_outgoing else move.value
+                stock_accounts = (
+                    move.account_move_id.line_ids.filtered(
+                        lambda line, move=move, stock_balance=stock_balance: (
+                            line.product_id == move.product_id
+                            and (line.account_id.code or "")[:1] in ("2", "3")
+                            and round(line.balance, 2) == round(stock_balance, 2)
+                        )
+                    )
+                    .sorted(lambda line: line.account_id.code)
+                    .account_id
+                )
+                if stock_accounts and account not in stock_accounts:
+                    account = stock_accounts[0]
             move.l10n_ro_account_id = account
 
             if (
