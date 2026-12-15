@@ -5,6 +5,12 @@
   is shown on the stock account of each location: the source on the account of
   the source, the destination on the account of the destination. The sheet read
   the two accounts of the move the other way round.
+- The sheet reads the accounts of the moves already done in the new order too,
+  so the split per account of periods already printed can change. The accounts
+  stored on those moves are not changed: where locations have their own stock
+  account, until the history is corrected the balance of a product can be split
+  between the account of the location and the one of the category. The total per
+  product and location stays right.
 
 ## 19.0.2.9.0
 
