@@ -10,6 +10,9 @@
   same way. The account now follows the direction of the move. The journal
   entries were and stay on the right accounts. Moves already done are not
   changed.
+- The stock account taken from the journal entry is now the one of the line with
+  the product and the direction of the move: not the 327 of a reception in
+  progress, nor the account of another move of the same entry and value.
 
 ## 19.0.1.18.3
 
