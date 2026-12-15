@@ -225,6 +225,26 @@ class TestCreatePartner(TestCreatePartnerBase):
             res = mainpartner.ro_vat_change()
             self.assertTrue(res.get("warning"))
 
+    def test_anaf_not_found(self):
+        """ANAF answers 404, with the usual body, for a CUI it does not know."""
+        cod = "99999992"
+        body = {"found": [], "notFound": [99999992]}
+        response = Mock(
+            status_code=404, headers={"content-type": "application/json"}, text=""
+        )
+        response.json.return_value = body
+        with patch.object(requests, "post", return_value=response):
+            error, result = self.mainpartner._get_Anaf(cod)
+            self.assertIn("didn't find any company", error)
+            self.assertFalse(result)
+            error, result = self.mainpartner._get_Anaf([cod])
+            self.assertFalse(error)
+            self.assertEqual(result, body)
+            # any other 404 is still an error
+            response.headers = {"content-type": "text/html"}
+            error, result = self.mainpartner._get_Anaf(cod)
+            self.assertIn("Anaf request error", error)
+
     def test_vat_vies(self):
         # Odoo 20: base_vat merged into base; the VIES check lives in
         # l10n_eu_account_vies (_check_vies_iap -> _check_vies_validity_iap).

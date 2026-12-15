@@ -40,8 +40,7 @@ ANAF https://webservicesp.anaf.ro/PlatitorTvaRest/api/v8/ws/tva
 
 --------------
 
-1. CUI (Codul Unic de Înregistrare)
------------------------------------
+**1. CUI (Codul Unic de Înregistrare)**
 
 **CUI-ul** este "CNP-ul" unei firme. Este numărul atribuit de Registrul
 Comerțului (sau de Ministerul Finanțelor, după caz) în momentul în care
@@ -52,8 +51,7 @@ o entitate juridică este înființată.
 - **Rol:** Identifică în mod unic firma în fața autorităților și a
   partenerilor de afaceri.
 
-2. CIF (Codul de Identificare Fiscală)
---------------------------------------
+**2. CIF (Codul de Identificare Fiscală)**
 
 **CIF-ul** este, în esență, denumirea generică pentru codul de
 identificare al unui plătitor de taxe.
@@ -65,8 +63,7 @@ identificare al unui plătitor de taxe.
   asociațiile de proprietari sau instituțiile publice) primesc un CIF
   pentru a putea plăti taxe și impozite.
 
-3. VAT ID (Codul de TVA)
-------------------------
+**3. VAT ID (Codul de TVA)**
 
 **VAT ID** (sau codul de înregistrare în scopuri de TVA) reprezintă
 CUI-ul/CIF-ul firmei tale, dar cu prefixul de țară (pentru România,
@@ -85,8 +82,7 @@ acesta este **RO**) atașat în față.
 
 --------------
 
-Rezumat comparativ
-~~~~~~~~~~~~~~~~~~
+**Rezumat comparativ**
 
 +------------+----------------------------------------+----------------+
 | Termen     | Ce înseamnă                            | Exemplu        |
@@ -164,6 +160,15 @@ or via a data file / shell, e.g.:
    self.env["ir.config_parameter"].sudo().set_param(
        "l10n_ro_partner_create_by_vat.anaf_api_key", "your-key-here",
    )
+
+Changelog
+=========
+
+20.0.0.9.2 (2026-12-15)
+-----------------------
+
+- A VAT number unknown to ANAF gives the message that the company was
+  not found, instead of a request error: ANAF answers 404 in this case.
 
 Bug Tracker
 ===========
