@@ -4,8 +4,9 @@
   return to supplier from a location with its own stock account
   (`l10n_ro_stock_account_change`). These moves kept the account of the
   category: the storage sheet (`l10n_ro_stock_report`) took the goods out of 371
-  while they had entered, for example, on 371.11. The account is now taken from
-  where the journal entry takes it, no longer searched in the posted entry by
+  while they had entered, for example, on 371.11. The account now follows
+  the rules of the journal entry (location, category and its parents, fiscal
+  position of the warehouse). It is no longer searched in the posted entry by
   value, which could pick 327 on a reception in progress or the account of
   another product with the same value.
 - The transfer account of a stock move (`l10n_ro_transfer_account_id`) is set

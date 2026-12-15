@@ -1,7 +1,10 @@
 # Copyright (C) 2026 Terrabit
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl.html).
 
+from unittest.mock import patch
+
 from odoo import Command
+from odoo.exceptions import UserError
 from odoo.tests import TransactionCase, tagged
 
 
@@ -202,3 +205,66 @@ class TestStockMoveAccount(TransactionCase):
         self.assertEqual(move.l10n_ro_account_id, self.account_goods_a)
         move = self._transfer([self.goods], self.location_a, self.customer)
         self.assertEqual(move.l10n_ro_account_id, self.account_goods_a)
+
+    def test_warehouse_fiscal_position(self):
+        """Every move of the warehouse is on the mapped account."""
+        account_mapped = self._account("371500", "Goods mapped")
+        fiscal_position = self.env["account.fiscal.position"].create(
+            {"name": "Warehouse", "company_id": self.company.id}
+        )
+        self.env["account.fiscal.position.account"].create(
+            {
+                "position_id": fiscal_position.id,
+                "account_src_id": self.account_goods.id,
+                "account_dest_id": account_mapped.id,
+            }
+        )
+        self.warehouse.l10n_ro_fiscal_position_id = fiscal_position
+        self._transfer([self.goods], self.supplier, self.stock)
+        self._transfer([self.goods], self.supplier, self.stock)
+        delivery = self._transfer([self.goods], self.stock, self.customer)
+        self.assertIn(account_mapped, delivery.account_move_id.line_ids.account_id)
+        self.assertEqual(delivery.l10n_ro_account_id, account_mapped)
+        transfer = self._transfer([self.goods], self.stock, self.location_b)
+        self.assertIn(account_mapped, transfer.account_move_id.line_ids.account_id)
+        self.assertEqual(transfer.l10n_ro_account_id, self.account_goods_b)
+        self.assertEqual(transfer.l10n_ro_transfer_account_id, account_mapped)
+
+    def test_account_inherited_by_category(self):
+        """A category without account uses the one of its parent."""
+        parent = self.goods.categ_id
+        self.goods.categ_id = parent.copy(
+            {
+                "name": "Child",
+                "parent_id": parent.id,
+                "property_stock_valuation_account_id": False,
+            }
+        )
+        move = self._transfer([self.goods], self.supplier, self.stock)
+        self.assertEqual(move.l10n_ro_account_id, self.account_goods)
+        move = self._transfer([self.goods], self.stock, self.location_b)
+        self.assertEqual(move.l10n_ro_account_id, self.account_goods_b)
+        self.assertEqual(move.l10n_ro_transfer_account_id, self.account_goods)
+
+    def test_create_move_without_product_accounts(self):
+        """Creating a move does not need the accounts of the product.
+
+        Other modules raise when they are asked for outside an entry (e.g. an
+        account determination by transaction key).
+        """
+        template = self.env.registry["product.template"]
+        with patch.object(
+            template, "_get_product_accounts", side_effect=UserError("No key")
+        ):
+            move = self.env["stock.move"].create(
+                {
+                    "product_id": self.goods.id,
+                    "uom_id": self.goods.uom_id.id,
+                    "product_uom_qty": 1,
+                    "location_id": self.supplier.id,
+                    "location_dest_id": self.location_a.id,
+                    "company_id": self.company.id,
+                }
+            )
+            move.flush_recordset()
+            self.assertEqual(move.l10n_ro_account_id, self.account_goods_a)
