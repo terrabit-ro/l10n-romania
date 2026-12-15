@@ -1,3 +1,11 @@
+## 20.0.2.10.1
+
+- A reception on a location with its own stock account is shown on that
+  account, no longer on the account of the category, and an internal transfer
+  is shown on the stock account of each location: the source on the account of
+  the source, the destination on the account of the destination. The sheet read
+  the two accounts of the move the other way round.
+
 ## 19.0.2.9.0
 
 - Fix the "Toate locațiile" (all-locations) storage sheet report: the printed

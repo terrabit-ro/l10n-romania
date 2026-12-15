@@ -90,13 +90,19 @@ class StockMove(models.Model):
             # Romanian rules below were written for the 19.0 magnitude.
             ro_value = move._get_l10n_ro_value("value")
             if move.product_id.categ_id.l10n_ro_stock_account_change:
-                if (
-                    ro_value > 0
-                    and loc_dest.l10n_ro_property_stock_valuation_account_id
+                # `ro_value` is positive in both directions, so the location
+                # holding the stock account is taken from the direction of the
+                # move, not from the sign of its value.
+                stock_location = loc_dest
+                if loc_src.usage == "internal" and loc_dest.usage not in (
+                    "internal",
+                    "transit",
                 ):
-                    account = loc_dest.l10n_ro_property_stock_valuation_account_id
-                if ro_value < 0 and loc_src.l10n_ro_property_stock_valuation_account_id:
-                    account = loc_src.l10n_ro_property_stock_valuation_account_id
+                    stock_location = loc_src
+                account = (
+                    stock_location.l10n_ro_property_stock_valuation_account_id
+                    or account
+                )
                 if loc_src.usage == "internal" and loc_dest.usage == "transit":
                     if loc_dest.l10n_ro_property_stock_valuation_account_id:
                         account = loc_dest.l10n_ro_property_stock_valuation_account_id
@@ -108,7 +114,9 @@ class StockMove(models.Model):
                         lambda line: line.account_id.code or ""
                     ):
                         if aml.account_id.code and aml.account_id.code[0] in ["2", "3"]:
-                            if round(aml.balance, 2) == round(ro_value, 2):
+                            # credited on an outgoing move, debited on an
+                            # incoming one
+                            if round(abs(aml.balance), 2) == round(abs(ro_value), 2):
                                 account = aml.account_id
                                 break
             move.l10n_ro_account_id = account
@@ -134,9 +142,20 @@ class StockMove(models.Model):
                         loc_src.l10n_ro_property_stock_valuation_account_id
                     )
 
+            # The transfer account is the stock account of the source location of a
+            # move between stock locations (internal or transit). A reception, a
+            # delivery, a consumption or an inventory has a single stock account,
+            # so the category account must not be kept here: the storage sheet
+            # would read it before l10n_ro_account_id.
+            is_stock_transfer = loc_src.usage in (
+                "internal",
+                "transit",
+            ) and loc_dest.usage in ("internal", "transit")
             move.l10n_ro_transfer_account_id = (
                 transfer_account.id
-                if transfer_account and transfer_account != account
+                if is_stock_transfer
+                and transfer_account
+                and transfer_account != account
                 else False
             )
 
