@@ -200,6 +200,35 @@ Performance notes
 Changelog
 =========
 
+19.0.1.18.4
+-----------
+
+- Fix the stock account kept on a delivery, consumption, inventory loss
+  or return to supplier from a location with its own stock account
+  (``l10n_ro_stock_account_change``). The location was chosen by the
+  sign of the value, but since 19.0 the value is positive on outgoing
+  moves too, so these moves kept the account of the category: the
+  storage sheet (``l10n_ro_stock_report``) took the goods out of 371
+  while they had entered, for example, on 371.11. A transfer with no
+  value took the category account for its destination in the same way.
+  The account now follows the direction of the move. The journal entries
+  were and stay on the right accounts. Moves already done are not
+  changed.
+
+19.0.1.18.3
+-----------
+
+- Fix the value of a product (``total_value``) and the remaining
+  quantity of its incoming moves being zero when the stock sits in a
+  sublocation while the header of the move still points to the parent
+  location, as on moves done before the header was aligned with its
+  lines, or moves whose lines go to several sublocations. The
+  per-location FIFO took only the locations of the move headers, where
+  the quantity counted strictly is zero, so the goods in the sublocation
+  were never valued. The locations of the move lines are now taken into
+  account too, in the value of the product, in the FIFO stack of a
+  location and in the remaining quantity of a move.
+
 19.0.1.18.2
 -----------
 

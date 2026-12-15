@@ -605,6 +605,42 @@ class TestStockReport(TransactionCase):
         self.assertEqual(lines_b.filtered("quantity_in").account_id, account_b)
         self.assertFalse(lines_b.filtered("quantity_out"))
 
+        # A delivery leaves on the account of the location it is taken from,
+        # although the value of an outgoing move is positive.
+        for location, account, quantity in (
+            (location_a, account_a, 1),
+            (location_b, account_b, 1),
+        ):
+            picking_type_out = self.env.ref("stock.picking_type_out")
+            customer_location = self.env.ref("stock.stock_location_customers")
+            delivery = self.env["stock.picking"].create(
+                {
+                    "picking_type_id": picking_type_out.id,
+                    "location_id": location.id,
+                    "location_dest_id": customer_location.id,
+                }
+            )
+            self.env["stock.move"].create(
+                {
+                    "product_id": product.id,
+                    "product_uom": product.uom_id.id,
+                    "product_uom_qty": quantity,
+                    "picking_id": delivery.id,
+                    "location_id": location.id,
+                    "location_dest_id": customer_location.id,
+                    "company_id": self.env.company.id,
+                }
+            )
+            delivery.action_confirm()
+            delivery.button_validate()
+            delivery.move_ids.date = date_dt
+            self.assertEqual(delivery.move_ids.state, "done")
+            self.assertGreater(delivery.move_ids.value, 0)
+            self.assertEqual(delivery.move_ids.l10n_ro_account_id, account)
+            self.assertFalse(delivery.move_ids.l10n_ro_transfer_account_id)
+            lines = self._sheet_lines(location, product, date_from, date_to)
+            self.assertEqual(lines.account_id, account)
+
         # The balance carried to the next period stays on the same accounts.
         later_from = fields.Datetime.now() - timedelta(days=1)
         later_to = fields.Datetime.now()

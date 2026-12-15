@@ -87,16 +87,20 @@ class StockMove(models.Model):
             )
             transfer_account = account
             if move.product_id.categ_id.l10n_ro_stock_account_change:
-                if (
-                    move.value > 0
-                    and loc_dest.l10n_ro_property_stock_valuation_account_id
+                # The value of a move is positive in both directions since 19.0
+                # (the valuation layers of 18.0 were negative on an outgoing
+                # move), so the location holding the stock account is taken from
+                # the direction of the move, not from the sign of its value.
+                stock_location = loc_dest
+                if loc_src.usage == "internal" and loc_dest.usage not in (
+                    "internal",
+                    "transit",
                 ):
-                    account = loc_dest.l10n_ro_property_stock_valuation_account_id
-                if (
-                    move.value < 0
-                    and loc_src.l10n_ro_property_stock_valuation_account_id
-                ):
-                    account = loc_src.l10n_ro_property_stock_valuation_account_id
+                    stock_location = loc_src
+                account = (
+                    stock_location.l10n_ro_property_stock_valuation_account_id
+                    or account
+                )
                 if loc_src.usage == "internal" and loc_dest.usage == "transit":
                     if loc_dest.l10n_ro_property_stock_valuation_account_id:
                         account = loc_dest.l10n_ro_property_stock_valuation_account_id
@@ -108,7 +112,9 @@ class StockMove(models.Model):
                         lambda line: line.account_id.code or ""
                     ):
                         if aml.account_id.code and aml.account_id.code[0] in ["2", "3"]:
-                            if round(aml.balance, 2) == round(move.value, 2):
+                            # credited on an outgoing move, debited on an
+                            # incoming one
+                            if round(abs(aml.balance), 2) == round(abs(move.value), 2):
                                 account = aml.account_id
                                 break
             move.l10n_ro_account_id = account
