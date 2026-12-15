@@ -73,72 +73,66 @@ class StockMove(models.Model):
         string="Romania - Transfer Valuation Account",
     )
 
-    @api.depends("product_id", "account_move_id")
+    @api.depends("product_id", "account_move_id", "location_id", "location_dest_id")
     def _compute_account(self):
+        stock_usages = ("internal", "transit")
         for move in self.filtered(lambda m: m.is_l10n_ro_record):
-            account = self.env["account.account"]
             move = move.with_company(move.company_id)
-
-            loc_dest = move.location_dest_id
             loc_src = move.location_id
-            account = (
-                move.product_id.l10n_ro_property_stock_valuation_account_id
-                or move.product_id.categ_id.property_stock_valuation_account_id
-            )
-            transfer_account = account
-            # 20.0: `stock.move.value` is negative on outgoing moves; the
-            # Romanian rules below were written for the 19.0 magnitude.
-            ro_value = move._get_l10n_ro_value("value")
-            if move.product_id.categ_id.l10n_ro_stock_account_change:
-                if (
-                    ro_value > 0
-                    and loc_dest.l10n_ro_property_stock_valuation_account_id
-                ):
-                    account = loc_dest.l10n_ro_property_stock_valuation_account_id
-                if ro_value < 0 and loc_src.l10n_ro_property_stock_valuation_account_id:
-                    account = loc_src.l10n_ro_property_stock_valuation_account_id
-                if loc_src.usage == "internal" and loc_dest.usage == "transit":
-                    if loc_dest.l10n_ro_property_stock_valuation_account_id:
-                        account = loc_dest.l10n_ro_property_stock_valuation_account_id
-                    elif loc_dest.company_id.l10n_ro_property_stock_transfer_account_id:
-                        account = loc_src.company_id.l10n_ro_property_stock_transfer_account_id  # noqa: E501
-            if move.account_move_id and "internal" not in move.l10n_ro_move_type:
-                for account_move in move.account_move_id:
-                    for aml in account_move.line_ids.sorted(
-                        lambda line: line.account_id.code or ""
-                    ):
-                        if aml.account_id.code and aml.account_id.code[0] in ["2", "3"]:
-                            if round(aml.balance, 2) == round(ro_value, 2):
-                                account = aml.account_id
-                                break
+            loc_dest = move.location_dest_id
+            transfer_account = self.env["account.account"]
+            if loc_src.usage in stock_usages and loc_dest.usage in stock_usages:
+                # Account of the destination, and of the source as transfer
+                # account.
+                account = move._l10n_ro_get_location_stock_account(loc_dest)
+                transfer_account = move._l10n_ro_get_location_stock_account(loc_src)
+            else:
+                # A reception, a delivery, a consumption or an inventory has a
+                # single stock account, the one of the source location when the
+                # goods leave the stock. The category account must not be kept
+                # as transfer account: the storage sheet would read it on the
+                # outgoing side before l10n_ro_account_id.
+                account = move._l10n_ro_get_location_stock_account(
+                    loc_src if loc_src.usage == "internal" else loc_dest
+                )
             move.l10n_ro_account_id = account
-
-            if (
-                loc_src.usage in ("internal", "transit")
-                and loc_dest.usage == "internal"
-            ):
-                if loc_src.l10n_ro_property_stock_valuation_account_id:
-                    transfer_account = (
-                        loc_src.l10n_ro_property_stock_valuation_account_id
-                    )
-                elif (
-                    loc_src.usage == "transit"
-                    and loc_src.company_id.l10n_ro_property_stock_transfer_account_id
-                ):
-                    transfer_account = (
-                        loc_src.company_id.l10n_ro_property_stock_transfer_account_id
-                    )
-            elif loc_src.usage == "internal" and loc_dest.usage == "transit":
-                if loc_src.l10n_ro_property_stock_valuation_account_id:
-                    transfer_account = (
-                        loc_src.l10n_ro_property_stock_valuation_account_id
-                    )
-
             move.l10n_ro_transfer_account_id = (
-                transfer_account.id
-                if transfer_account and transfer_account != account
-                else False
+                transfer_account if transfer_account != account else False
             )
+
+    def _l10n_ro_get_location_stock_account(self, location):
+        """Stock account of the goods of this move in the given location.
+
+        It follows the rules of the journal entry (see `_get_product_accounts`):
+        the account of the location if the category allows it
+        (`l10n_ro_stock_account_change`), otherwise the one of the category, its
+        parents or the company, mapped by the fiscal position of the warehouse.
+        A transit location without its own account is on the transfer account
+        (482).
+
+        It is not searched in the posted entry: an entry may hold several
+        products with the same value, and more than one account of class 3 for a
+        product (371 = 327 on a reception in progress). `_get_product_accounts`
+        is not called either: the account is computed when the move is created,
+        and modules determining the accounts by transaction need a context that
+        is known only when the entry is made.
+        """
+        self.ensure_one()
+        product = self.product_id
+        account = self.env["account.account"]
+        if product.categ_id.l10n_ro_stock_account_change:
+            account = location.l10n_ro_property_stock_valuation_account_id
+        if not account and location.usage == "transit":
+            account = location.company_id.l10n_ro_property_stock_transfer_account_id
+        if not account:
+            if product.l10n_ro_property_stock_valuation_account_id:
+                return product.l10n_ro_property_stock_valuation_account_id
+            account = product.product_tmpl_id._get_category_account(
+                "property_stock_valuation_account_id", "account_stock_valuation_id"
+            )
+        warehouse = self.location_id.warehouse_id or self.location_dest_id.warehouse_id
+        fiscal_position = warehouse.l10n_ro_fiscal_position_id
+        return fiscal_position.map_account(account) if fiscal_position else account
 
     def _auto_init(self):
         if not column_exists(self.env.cr, "stock_move", "l10n_ro_transfer_account_id"):
