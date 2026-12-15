@@ -2,19 +2,25 @@
 
 - Fix the stock account kept on a delivery, consumption, inventory loss or
   return to supplier from a location with its own stock account
-  (`l10n_ro_stock_account_change`). The location was chosen by the sign of the
-  value, but the Romanian value is positive on outgoing moves too, so these
-  moves kept the account of the category: the storage sheet
-  (`l10n_ro_stock_report`) took the goods out of 371 while they had entered,
-  for example, on 371.11. A transfer with no value took the category account
-  for its destination in the same way. The account now follows the direction of
-  the move. The journal entries were and stay on the right accounts. Moves
-  already done are not changed.
+  (`l10n_ro_stock_account_change`). These moves kept the account of the
+  category: the storage sheet (`l10n_ro_stock_report`) took the goods out of 371
+  while they had entered, for example, on 371.11. The account is now taken from
+  where the journal entry takes it, no longer searched in the posted entry by
+  value, which could pick 327 on a reception in progress or the account of
+  another product with the same value.
 - The transfer account of a stock move (`l10n_ro_transfer_account_id`) is set
-  only on moves between two stock locations (internal or transit). It kept the
-  category stock account on any move whose own account was different, for
-  example a reception on a location with its own stock account. Moves already
-  done are not changed.
+  only on moves between two stock locations (internal or transit), and the
+  accounts of the locations are used on a transfer only when the category allows
+  it, as in the journal entries.
+- The account of a move follows the location changed by a putaway rule.
+- The journal entries are not changed.
+- **Known limitation:** moves already done are not changed. Where locations have
+  their own stock account, the goods received before this version stay on the
+  account of the category, while they are delivered from now on from the account
+  of the location. Per account, the storage sheet can then show a negative
+  balance on the location account and a leftover on the category account; the
+  total per product and location stays right. Correct the history separately, per
+  database, after validation.
 
 ## 20.0.1.15.2
 
