@@ -192,3 +192,49 @@ class TestAVGInternalTransfer(TestROStockCommon):
             == self.location2.l10n_ro_property_stock_valuation_account_id
         )
         self.assertAlmostEqual(sum(dest_lines.mapped("balance")), move.value)
+
+    def _get_compensations(self):
+        moves = self.env["stock.move"].search(
+            [("product_id", "=", self.product_avg.id)]
+        )
+        return moves.fifo_neg_compensation_move_ids
+
+    def test_transfer_emptying_location_is_not_negative_stock(self):
+        """The goods were on hand: a later reception at another price must not
+        change the transfer, nor post a compensation entry."""
+        self._receive(self.location1, 6.0, 40.0)
+
+        move = self._transfer(self.location1, self.location2, 6.0)
+        self.assertAlmostEqual(move.value, 240.0)
+        self.assertAlmostEqual(move.fifo_neg_pending_qty, 0.0)
+        self.assertAlmostEqual(move.fifo_neg_origin_value, 0.0)
+
+        self._receive(self.location1, 6.0, 100.0)
+        self.assertAlmostEqual(move.value, 240.0)
+        self.assertFalse(self._get_compensations())
+
+    def test_transfer_of_most_of_the_stock_is_not_negative_stock(self):
+        """What is left in the location (4) is less than what was moved (6)."""
+        self._receive(self.location1, 10.0, 40.0)
+
+        move = self._transfer(self.location1, self.location2, 6.0)
+        self.assertAlmostEqual(move.fifo_neg_pending_qty, 0.0)
+
+        self._receive(self.location1, 6.0, 100.0)
+        self.assertAlmostEqual(move.value, 240.0)
+        self.assertFalse(self._get_compensations())
+
+    def test_transfer_over_the_stock_is_compensated(self):
+        """Only the quantity really missing (3 of 4) waits for a reception."""
+        self._receive(self.location1, 1.0, 40.0)
+
+        move = self._transfer(self.location1, self.location2, 4.0)
+        self.assertAlmostEqual(move.value, 160.0)
+        self.assertAlmostEqual(move.fifo_neg_pending_qty, 3.0)
+        self.assertAlmostEqual(move.fifo_neg_origin_value, 120.0)
+
+        self._receive(self.location1, 3.0, 100.0)
+        self.assertAlmostEqual(move.fifo_neg_pending_qty, 0.0)
+        # 1 x 40 + 3 x 100
+        self.assertAlmostEqual(move.value, 340.0)
+        self.assertEqual(len(self._get_compensations()), 1)

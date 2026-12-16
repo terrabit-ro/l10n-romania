@@ -1,3 +1,14 @@
+## 19.0.1.18.5
+
+- Fix internal transfers of average cost products being marked as taken from
+  negative stock although the goods were on hand. A transfer is valued once
+  before and once after its validation; the second time the stock of the source
+  location no longer includes the goods just moved, so a transfer leaving in the
+  location less than it had taken got a pending quantity. The next reception at
+  another price then changed the value of the transfer and posted a "Negative
+  stock compensation" entry that was not due. The pending quantity is now set
+  only before the validation. Moves already marked are not changed.
+
 ## 19.0.1.18.4
 
 - Fix the stock account kept on a delivery, consumption, inventory loss or

@@ -80,9 +80,9 @@ class StockMove(models.Model):
                 remaining_by_product = move.product_id._get_remaining_moves_ro(
                     location=location
                 )
-                move.remaining_qty += remaining_by_product.get(
-                    move.product_id, {}
-                ).get(move, 0)
+                move.remaining_qty += remaining_by_product.get(move.product_id, {}).get(
+                    move, 0
+                )
         return res
 
     def search_remaining_qty(self, operator, value):
@@ -218,8 +218,12 @@ class StockMove(models.Model):
         # AVG: mark outgoing moves that consumed more than the on-hand qty
         # at the source location, so they get compensated on the next IN.
         # For FIFO this is handled by the explicit split into FIFO layers.
+        # Only before the move is done: an internal transfer is also an
+        # incoming move, so core values it a second time after validation, when
+        # the on-hand qty no longer includes what it has just taken out.
         avg_out_moves = self.filtered(
-            lambda m: m.company_id.fifo_per_location
+            lambda m: m.state != "done"
+            and m.company_id.fifo_per_location
             and m.company_id.fifo_location_negative_compensation
             and m._is_out()
             and m.product_id.cost_method == "average"
