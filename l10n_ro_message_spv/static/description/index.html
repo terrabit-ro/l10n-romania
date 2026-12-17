@@ -610,6 +610,15 @@ message, while ANAF has it.</p>
 </div>
 <div class="section" id="changelog">
 <h4><a class="toc-backref" href="#toc-entry-2">Changelog</a></h4>
+<p><strong>20.0.2.20.1 (2026-12-17)</strong></p>
+<ul class="simple">
+<li><em>Create Invoice</em>: when the import of the XML fails, the message goes
+to <em>Error</em> with the reason, and no empty draft bill is left behind.
+Until now the message went to <em>Invoice</em>, linked to an empty draft
+bill.</li>
+<li><em>Get Invoice</em>: a message without a reference is no longer linked to an
+invoice without a reference found for another message.</li>
+</ul>
 <p><strong>20.0.2.20.0 (2026-12-17)</strong></p>
 <ul class="simple">
 <li><em>Get Invoice</em> (and the upgrade to 20.0.2.18.0 that runs it on the
