@@ -1,9 +1,39 @@
-**20.0.2.19.0 (2026-12-17)**
+**20.0.2.21.0 (2026-12-17)**
 
 - New button *Invoice* on the form of the message and on each row of the list:
   it opens the linked invoice.
 - *Show Invoice* opens the form when the selected messages have a single
   invoice, instead of a list with one row.
+
+**20.0.2.20.1 (2026-12-17)**
+
+- *Create Invoice*: when the import of the XML fails, the message goes to
+  *Error* with the reason, and no empty draft bill is left behind. Until now
+  the message went to *Invoice*, linked to an empty draft bill.
+- *Get Invoice*: a message without a reference is no longer linked to an
+  invoice without a reference found for another message.
+
+**20.0.2.20.0 (2026-12-17)**
+
+- *Get Invoice* (and the upgrade to 20.0.2.18.0 that runs it on the unlinked
+  messages) no longer links an invoice of another company. In a group of
+  companies, the invoice issued by one company has the same number as the
+  reference of the message received by the other one, and the upgrade stopped
+  with "no company crossover is allowed". The candidates are now only the
+  invoices of the company of the message and, for a message received, only
+  vendor documents (for a message sent, only customer documents).
+- The cron *Download ZIP SPV Message* asks ANAF only for the messages of the
+  last 60 days, the time ANAF keeps them. An older message used to fail and
+  was put back in the queue every day, forever.
+- New setting *Download only received invoices*: the cron downloads the
+  archives of the received invoices only.
+- In the settings, *Review received invoices* and *Download only received
+  invoices* show the checkbox next to the label, with the explanation below.
+- The filter *In Invoices* also shows the received invoices paid with a
+  fiscal receipt (*In Receipt*).
+- *Create Invoice* no longer fails with "savepoint does not exist" when the
+  XML import commits the transaction, as Odoo core does. The draft bill is
+  linked to the message and the purchase order again.
 
 **20.0.2.18.1 (2026-11-26)**
 

@@ -91,12 +91,17 @@ Date minime pentru demo:
    60: câte zile în urmă listează acțiunea programată zilnică) și **Numărul maxim de zile pentru
    reîmprospătarea mesajelor e-factură** (implicit 60: câte zile în urmă listează butonul
    **Actualizare**).
-4. Atribuiți utilizatorilor grupul **Meniuri RO**, ca să vadă meniul **SPV**.
-5. Cu modul dezvoltator activ, verificați în **Setări → Tehnic → Automatizare → Acțiuni
+4. Dacă facturile de vânzare se emit din Odoo, bifați în aceeași secțiune **Descarcă doar facturile
+   primite**: acțiunea programată nu mai descarcă arhivele facturilor trimise, iar facturile primite nu
+   mai așteaptă după ele. Arhiva unei facturi trimise se descarcă în continuare de pe mesaj, cu
+   **Descarcă**. Opțiunea se setează pe fiecare companie.
+5. Atribuiți utilizatorilor grupul **Meniuri RO**, ca să vadă meniul **SPV**.
+6. Cu modul dezvoltator activ, verificați în **Setări → Tehnic → Automatizare → Acțiuni
    programate** că sunt active acțiunile **Facturare electronică România: Descarcă mesaj SPV**
    (listează mesajele) și **Facturare electronică România: Descarcă mesaj ZIP SPV** (descarcă
-   arhivele în loturi de câte 5, reluate automat până se descarcă toate).
-6. Verificați că destinatarii notificărilor (contabilii-șefi și administratorii companiei) au în
+   arhivele în loturi de câte 5, reluate automat până se descarcă toate). A doua acțiune cere de la
+   ANAF doar mesajele din ultimele 60 de zile, cât le păstrează ANAF.
+7. Verificați că destinatarii notificărilor (contabilii-șefi și administratorii companiei) au în
    **Preferințe** opțiunea **Notificare: În Odoo**, dacă vreți să vadă eroarea în
    Discuss. Cu opțiunea implicită, **Prin e-mailuri**, notificarea vine doar pe email.
 
@@ -129,8 +134,9 @@ SPV, cele mai noi primele. Găsiți pe ecran:
   (cu roșu).
 
 Verificați: niciun mesaj de tip **Factură achiziție** nu stă în **Ciornă** mai mult de o zi (arhiva
-se descarcă automat); mesajele în **Eroare** au textul erorii pe formular. O **Sumă** afișată cu roșu
-înseamnă că totalul din XML diferă de totalul facturii legate.
+se descarcă automat, dacă mesajul nu e mai vechi de 60 de zile); mesajele în **Eroare** au textul
+erorii pe formular. O **Sumă** afișată cu roșu înseamnă că totalul din XML diferă de totalul facturii
+legate.
 
 Butonul **Actualizare** din antetul listei listează imediat mesajele de la ANAF pentru compania
 curentă, fără să mai aștepte acțiunea programată.
@@ -165,7 +171,8 @@ Pe mesajul descărcat, apăsați **Creează factură** (sau selectați mai multe
 același buton din antet). Modulul:
 
 1. caută întâi o factură existentă pentru mesaj (butonul **Găsește factură** face doar această
-   căutare): după ID-ul mesajului, indexul de încărcare sau referința furnizorului;
+   căutare): după ID-ul mesajului, indexul de încărcare sau referința furnizorului, doar între
+   facturile de achiziție ale companiei mesajului;
 2. dacă nu găsește, creează factura de furnizor în **Ciornă** din XML: furnizorul după CIF, liniile,
    taxele, referința și data facturii; produsul se caută întâi după codul furnizorului;
 3. dacă există deja o factură cu aceeași referință la același furnizor (introdusă manual), îi mută
@@ -193,13 +200,15 @@ automat.
 
 ### Pasul 5 — Verificarea asocierilor
 
-Înapoi în **Mesaje SPV**, aplicați filtrul **Facturi achiziție** și grupați după **Stare**. Găsiți pe
+Înapoi în **Mesaje SPV**, aplicați filtrul **Facturi achiziție** și grupați după **Stare**. Filtrul
+arată și facturile primite achitate cu bon fiscal (tipul **Factură achiziție cu bon**). Găsiți pe
 ecran:
 
 - grupurile **Factură** și **Efectuat** — mesajele care au factură în Odoo; coloana **Factură** arată
   numărul ei sau, la ciorne, „Factură ciornă (referința furnizorului)”;
 - grupul **Descărcat** — facturi primite care încă nu au factură în contabilitate;
-- grupul **Ciornă** — mesaje listate, încă nedescărcate (se descarcă la rularea următoare);
+- grupul **Ciornă** — mesaje listate, încă nedescărcate (se descarcă la rularea următoare, dacă nu
+  sunt mai vechi de 60 de zile);
 - **Sumă** cu roșu — factura legată are alt total decât XML-ul.
 
 Verificați: fiecare factură de furnizor primită în perioadă are mesajul în grupul **Factură** sau
@@ -274,7 +283,8 @@ reînnoiește tokenul cât timp tokenul de reîmprospătare este valid.
 **Ce e automat:**
 - listarea zilnică a mesajelor din SPV, pentru fiecare companie cu token;
 - descărcarea arhivelor ZIP (în loturi de câte 5, reluate până se descarcă toate; după 3 eșecuri
-  pe zi, mesajul se reia a doua zi);
+  pe zi, mesajul se reia a doua zi), doar pentru mesajele din ultimele 60 de zile și, cu opțiunea
+  **Descarcă doar facturile primite**, doar pentru facturile primite;
 - notificarea contabililor-șefi și a administratorilor la o eroare nouă de sincronizare;
 - data ultimei sincronizări reușite, pe companie.
 
@@ -300,6 +310,10 @@ reînnoiește tokenul cât timp tokenul de reîmprospătare este valid.
 - [ ] Cu un token invalid, acțiunea programată nu cade, mesajele existente rămân, iar contabilul-șef
       primește **o singură** notificare (în Discuss sau pe email, după preferința lui), chiar dacă
       acțiunea rulează de mai multe ori.
+- [ ] Cu **Descarcă doar facturile primite** bifat, acțiunea programată descarcă arhivele facturilor
+      primite și lasă facturile trimise în **Ciornă**.
+- [ ] Într-o bază cu mai multe companii din același grup, **Găsește factură** pe mesajul primit nu
+      leagă factura emisă de cealaltă companie.
 - [ ] Într-o bază cu mai multe companii, eroarea unei companii nu oprește sincronizarea celorlalte.
 
 ## 9. Mesaje de eroare frecvente
@@ -315,7 +329,9 @@ Mesajele de mai jos apar în notificarea de eroare sau, la **Actualizare**, dire
 | Lista mesajelor SPV nu a putut fi descărcată: Există o problemă cu SPV. Vă rugăm să încercați din nou mai târziu. / … Timeout la trimiterea către SPV… | serviciul ANAF e indisponibil (mentenanță) sau nu a răspuns la timp | se reia automat la rularea următoare; dacă persistă câteva zile, verificați anunțurile ANAF |
 | Lista mesajelor SPV nu a putut fi interpretată. | răspuns ANAF neașteptat (serviciu indisponibil) | reîncercați mai târziu |
 | Nu s-a găsit XML în ZIP-ul descărcat. (în câmpul **Eroare** al mesajului sau la butoanele **XML**, **PDF ANAF**) | arhiva descărcată nu conține factura | descărcați **ZIP**-ul, verificați conținutul și semnalați furnizorului sau ANAF; **Descarcă** nu redescarcă un mesaj care are deja arhiva |
-| Mesaj în starea **Eroare** după descărcare | 3 eșecuri de descărcare în aceeași zi (limita ANAF de 10 descărcări pe mesaj) | se reia automat a doua zi sau manual cu **Descarcă** |
+| Fișierul … nu a putut fi importat: nu este o factură electronică recunoscută. (în câmpul **Eroare** al mesajului, după **Creează factură**) | XML-ul din arhivă nu este o factură UBL | descărcați **XML**-ul, verificați conținutul și semnalați furnizorului |
+| Eroare la import, cu motivul (în câmpul **Eroare** al mesajului, după **Creează factură**) | Odoo nu a putut citi factura din XML; nu rămâne nicio factură în Ciornă | corectați cauza din text, apoi apăsați din nou **Creează factură** |
+| Mesaj în starea **Eroare** după descărcare | 3 eșecuri de descărcare în aceeași zi (limita ANAF de 10 descărcări pe mesaj) | se reia automat a doua zi, cât timp mesajul nu e mai vechi de 60 de zile, sau manual cu **Descarcă** |
 
 ## 10. Capturi de ecran
 
