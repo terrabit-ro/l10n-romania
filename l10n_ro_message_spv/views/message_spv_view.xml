@@ -89,6 +89,13 @@
                     decoration-danger="review_state == 'rejected'"
                 />
                 <button
+                    name="show_invoice"
+                    type="object"
+                    icon="fa-file-text-o"
+                    title="Open the invoice"
+                    invisible="not invoice_id"
+                />
+                <button
                     name="action_download_pdf"
                     type="object"
                     icon="fa-file-pdf-o"
@@ -131,6 +138,14 @@
                         string="Create Invoice"
                         type="object"
                         invisible="message_type not in ('in_invoice','in_receipt')"
+                    />
+                    <button
+                        name="show_invoice"
+                        string="Invoice"
+                        type="object"
+                        icon="fa-file-text-o"
+                        invisible="not invoice_id"
+                        title="Open the invoice"
                     />
                     <button
                         name="action_download_attachment"
