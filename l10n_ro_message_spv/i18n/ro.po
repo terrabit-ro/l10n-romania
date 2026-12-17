@@ -453,6 +453,7 @@ msgstr "Câmp tehnic folosit pentru a urmări starea unei trimiteri."
 #. module: l10n_ro_message_spv
 #: model:ir.model.fields,help:l10n_ro_message_spv.field_res_company__l10n_ro_spv_download_received_only
 #: model:ir.model.fields,help:l10n_ro_message_spv.field_res_config_settings__l10n_ro_spv_download_received_only
+#: model_terms:ir.ui.view,arch_db:l10n_ro_message_spv.res_config_settings_form_inherit_l10n_ro_edi
 msgid ""
 "The cron downloads the archives of the received invoices only. The "
 "issued invoices are already in Odoo, their archives can still be "
@@ -725,6 +726,7 @@ msgstr "Motiv"
 #: model:ir.model.fields,help:l10n_ro_message_spv.field_l10n_ro_message_spv__review_required
 #: model:ir.model.fields,help:l10n_ro_message_spv.field_res_company__l10n_ro_spv_review_required
 #: model:ir.model.fields,help:l10n_ro_message_spv.field_res_config_settings__l10n_ro_spv_review_required
+#: model_terms:ir.ui.view,arch_db:l10n_ro_message_spv.res_config_settings_form_inherit_l10n_ro_edi
 msgid ""
 "Received invoices arrive in SPV messages as To Review and a bill can be "
 "created only from an accepted invoice."

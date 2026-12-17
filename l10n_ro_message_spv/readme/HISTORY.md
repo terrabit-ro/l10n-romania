@@ -12,6 +12,8 @@
   was put back in the queue every day, forever.
 - New setting *Download only received invoices*: the cron downloads the
   archives of the received invoices only.
+- In the settings, *Review received invoices* and *Download only received
+  invoices* show the checkbox next to the label, with the explanation below.
 - The filter *In Invoices* also shows the received invoices paid with a
   fiscal receipt (*In Receipt*).
 - *Create Invoice* no longer fails with "savepoint does not exist" when the
