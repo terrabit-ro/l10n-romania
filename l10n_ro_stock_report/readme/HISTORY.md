@@ -1,3 +1,7 @@
+## 19.0.2.10.3 (2026-12-17)
+
+- Documentation: the installation steps point to the 19.0 branch.
+
 ## 19.0.2.10.2
 
 - An internal transfer is shown on the stock account of each location: the

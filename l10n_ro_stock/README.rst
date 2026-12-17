@@ -46,7 +46,7 @@ Installation
 
 To install this module, you need to:
 
-- clone the branch 16.0 of the repository
+- clone the branch 19.0 of the repository
   https://github.com/OCA/l10n-romania
 - add the path to this repository in your configuration (addons-path)
 - update the module list
@@ -78,6 +78,14 @@ Community/Enterprise (including ``l10n_ro_edi_stock``, which declares
    keep the column with an ``openupgrade.drop_columns`` only after
    confirmation); the field is not part of any declaration sent to ANAF.
 4. Remove ``l10n_ro_hide_net_weight`` once the field is gone.
+
+Changelog
+=========
+
+19.0.0.4.1 (2026-12-17)
+-----------------------
+
+- Documentation: the installation steps point to the 19.0 branch.
 
 Bug Tracker
 ===========

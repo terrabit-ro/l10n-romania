@@ -36,7 +36,7 @@ This module allows you to create the partners (companies) based on their
 VAT number. It will complete the name, address of the partner from ANAF
 webservice.
 
-ANAF https://webservicesp.anaf.ro/PlatitorTvaRest/api/v8/ws/tva
+ANAF https://webservicesp.anaf.ro/api/PlatitorTvaRest/v9/tva
 
 --------------
 
@@ -110,7 +110,7 @@ Installation
 
 To install this module, you need to:
 
-- clone the branch 16.0 of the repository
+- clone the branch 19.0 of the repository
   https://github.com/OCA/l10n-romania
 - add the path to this repository in your configuration (addons-path)
 - update the module list
@@ -163,6 +163,13 @@ or via a data file / shell, e.g.:
 
 Changelog
 =========
+
+19.0.0.9.2 (2026-12-17)
+-----------------------
+
+- Documentation: the description links to the ANAF service v9, the one
+  the module uses.
+- Documentation: the installation steps point to the 19.0 branch.
 
 19.0.0.9.1 (2026-12-15)
 -----------------------

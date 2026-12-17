@@ -1,3 +1,8 @@
+## 19.0.1.9.2 (2026-12-17)
+
+- Documentation: the description covers the cash message shown from 10,000 lei, and says that the
+  messages do not block the payment.
+
 ## 19.0.1.9.1
 
 - Fix: the cash limit warnings no longer break the core `t-if`/`t-else` chain of the
