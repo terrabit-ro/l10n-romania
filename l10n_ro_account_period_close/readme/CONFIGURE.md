@@ -1,4 +1,4 @@
-- Go to Accounting -\> Adviser -\> Actions -\> Account Period Closing,
+- Go to Accounting -\> Accounting -\> Account Period Closing,
   create separate templates for Incomes, Expenses, VAT.
 - Income and Expenses templates select "121000" account as debit and
   credit account.

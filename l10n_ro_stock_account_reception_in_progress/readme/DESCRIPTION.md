@@ -1,3 +1,4 @@
-The module is allows to register Receptions in Progress. As
-restrictions, you cannot change the quantity in invoices linked with
-purchase order marked as receptions in progress.
+The module allows you to register Receptions in Progress. The bill is
+created from the purchase order, for the ordered quantities. As a
+restriction, a purchase order marked as reception in progress can have
+only one bill: with more than one, its receipt cannot be validated.

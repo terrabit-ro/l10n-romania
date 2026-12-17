@@ -7,7 +7,7 @@
     "summary": "Romania - Partner Create by VAT",
     "depends": ["l10n_ro_config"],
     "license": "AGPL-3",
-    "version": "20.0.0.9.2",
+    "version": "20.0.0.9.3",
     "author": "NextERP Romania,"
     "Forest and Biomass Romania,"
     "Odoo Community Association (OCA)",

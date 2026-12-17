@@ -45,7 +45,7 @@ Installation
 
 To install this module, you need to:
 
-- clone the branch 16.0 of the repository
+- clone the branch 20.0 of the repository
   https://github.com/OCA/l10n-romania
 - add the path to this repository in your configuration (addons-path)
 - update the module list
@@ -54,6 +54,11 @@ To install this module, you need to:
 
 Changelog
 =========
+
+20.0.0.1.1 (2026-12-17)
+-----------------------
+
+- Documentation: the installation steps point to the 20.0 branch.
 
 20.0.0.1.0
 ----------

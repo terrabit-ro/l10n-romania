@@ -53,8 +53,8 @@ To install this module, you need to:
 Configuration
 =============
 
-- Go to Accounting -> Adviser -> Actions -> Account Period Closing,
-  create separate templates for Incomes, Expenses, VAT.
+- Go to Accounting -> Accounting -> Account Period Closing, create
+  separate templates for Incomes, Expenses, VAT.
 - Income and Expenses templates select "121000" account as debit and
   credit account.
 - For VAT template select closing accounts "442600" and "442700" with
@@ -66,13 +66,24 @@ Usage
 
 To use this module, you need to be an account adviser and go to:
 
-Accounting -> Adviser -> Actions -> Account Period Closing \* Select the
-template to close \* Go to Action -> Close Period, choose the dates and
-click on the "Close" button.
+Accounting -> Accounting -> Account Period Closing \* Select the
+template to close \* Click on the "Close Period" button, choose the
+dates and click on "Close Period" again.
 
 For accounts that can close on different side (eg. 609, 709, 711xxx)
 accounts, go to the account and select the Bypass Closing Side Check
 option.
+
+Changelog
+=========
+
+20.0.1.1.1 (2026-12-17)
+-----------------------
+
+- Documentation: the menu is Accounting > Accounting > Account Period
+  Closing.
+- Documentation: the period is closed with the Close Period button of
+  the template, not from the Action menu.
 
 Bug Tracker
 ===========
