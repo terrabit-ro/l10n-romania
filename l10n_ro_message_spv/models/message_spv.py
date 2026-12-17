@@ -1055,5 +1055,13 @@ class MessageSPV(models.Model):
             "views": [(False, "list"), (False, "form")],
             "domain": [("id", "in", invoices.ids)],
         }
+        if len(invoices) == 1:
+            action.update(
+                {
+                    "view_mode": "form",
+                    "views": [(False, "form")],
+                    "res_id": invoices.id,
+                }
+            )
 
         return action

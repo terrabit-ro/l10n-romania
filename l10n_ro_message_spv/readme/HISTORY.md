@@ -1,3 +1,10 @@
+**20.0.2.21.0 (2026-12-17)**
+
+- New button *Invoice* on the form of the message and on each row of the list:
+  it opens the linked invoice.
+- *Show Invoice* opens the form when the selected messages have a single
+  invoice, instead of a list with one row.
+
 **20.0.2.20.1 (2026-12-17)**
 
 - *Create Invoice*: when the import of the XML fails, the message goes to
