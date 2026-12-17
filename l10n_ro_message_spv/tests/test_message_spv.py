@@ -1104,6 +1104,18 @@ class TestMessageSPV(TestMessageSPV):
         message_spv.invoice_id = invoice
         action = message_spv.show_invoice()
         self.assertEqual(action["res_model"], "account.move")
+        self.assertEqual(action["res_id"], invoice.id)
+        self.assertEqual(action["views"], [(False, "form")])
+
+        # several invoices: the list
+        other = message_spv.copy({"name": "MSG_UTIL_2"})
+        other.invoice_id = invoice.copy()
+        action = (message_spv | other).show_invoice()
+        self.assertFalse(action.get("res_id"))
+        self.assertEqual(action["views"][0], (False, "list"))
+        self.assertEqual(
+            action["domain"], [("id", "in", (message_spv | other).invoice_id.ids)]
+        )
 
         # download actions: the ZIP is a stored attachment, the derived
         # files are streamed through the controller routes

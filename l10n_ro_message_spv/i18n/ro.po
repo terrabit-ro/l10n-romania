@@ -269,6 +269,7 @@ msgstr "Factură achiziție cu bon"
 #. module: l10n_ro_message_spv
 #: model:ir.model.fields,field_description:l10n_ro_message_spv.field_l10n_ro_message_spv__invoice_id
 #: model:ir.model.fields.selection,name:l10n_ro_message_spv.selection__l10n_ro_message_spv__state__invoice
+#: model_terms:ir.ui.view,arch_db:l10n_ro_message_spv.view_l10n_ro_message_spv_form
 msgid "Invoice"
 msgstr "Factură"
 
@@ -794,3 +795,9 @@ msgstr "Istoric comunicare website"
 #: model_terms:ir.ui.view,arch_db:l10n_ro_message_spv.view_l10n_ro_message_spv_reject_form
 msgid "Why is the invoice rejected?"
 msgstr "De ce este respinsă factura?"
+
+#. module: l10n_ro_message_spv
+#: model_terms:ir.ui.view,arch_db:l10n_ro_message_spv.view_l10n_ro_message_spv_form
+#: model_terms:ir.ui.view,arch_db:l10n_ro_message_spv.view_l10n_ro_message_spv_tree
+msgid "Open the invoice"
+msgstr "Deschide factura"
