@@ -2,7 +2,7 @@ DVI - Import Customs Declaration
 
 For creating a DVi you must go to:
 
-Accounting -\> Actions -\> DVI \* Create a new record \* Complete the
+Accounting -\> Accounting -\> Romanian DVI \* Create a new record \* Complete the
 tax with VAT 19% deductible, invoices linked for this DVI \* Complete
 the "Customs Duty Value" and "Customs Commission Value" \* Complete the
 DVI lines quantity with the quantity declared \* Click on button "Post"
