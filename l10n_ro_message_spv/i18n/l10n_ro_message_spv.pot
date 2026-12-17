@@ -695,6 +695,14 @@ msgstr ""
 
 #. module: l10n_ro_message_spv
 #. odoo-python
+#: code:addons/l10n_ro_message_spv/models/message_spv.py:0
+msgid ""
+"The file %(filename)s could not be imported: it is not a supported "
+"electronic invoice."
+msgstr ""
+
+#. module: l10n_ro_message_spv
+#. odoo-python
 #: code:addons/l10n_ro_message_spv/models/ciusro_document.py:0
 msgid "The SPV message list could not be downloaded: %(error)s"
 msgstr ""
