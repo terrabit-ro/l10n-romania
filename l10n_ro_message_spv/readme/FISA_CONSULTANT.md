@@ -314,6 +314,8 @@ Mesajele de mai jos apar în notificarea de eroare sau, la **Actualizare**, dire
 | Lista mesajelor SPV nu a putut fi descărcată: Există o problemă cu SPV. Vă rugăm să încercați din nou mai târziu. / … Timeout la trimiterea către SPV… | serviciul ANAF e indisponibil (mentenanță) sau nu a răspuns la timp | se reia automat la rularea următoare; dacă persistă câteva zile, verificați anunțurile ANAF |
 | Lista mesajelor SPV nu a putut fi interpretată. | răspuns ANAF neașteptat (serviciu indisponibil) | reîncercați mai târziu |
 | Nu s-a găsit XML în ZIP-ul descărcat. (în câmpul **Eroare** al mesajului sau la butoanele **XML**, **PDF ANAF**) | arhiva descărcată nu conține factura | descărcați **ZIP**-ul, verificați conținutul și semnalați furnizorului sau ANAF; **Descarcă** nu redescarcă un mesaj care are deja arhiva |
+| Fișierul … nu a putut fi importat: nu este o factură electronică recunoscută. (în câmpul **Eroare** al mesajului, după **Creează factură**) | XML-ul din arhivă nu este o factură UBL | descărcați **XML**-ul, verificați conținutul și semnalați furnizorului |
+| Eroare la import, cu motivul (în câmpul **Eroare** al mesajului, după **Creează factură**) | Odoo nu a putut citi factura din XML; nu rămâne nicio factură în Ciornă | corectați cauza din text, apoi apăsați din nou **Creează factură** |
 | Mesaj în starea **Eroare** după descărcare | 3 eșecuri de descărcare în aceeași zi (limita ANAF de 10 descărcări pe mesaj) | se reia automat a doua zi sau manual cu **Descarcă** |
 
 ## 10. Capturi de ecran

@@ -233,6 +233,18 @@ message, while ANAF has it.
 Changelog
 =========
 
+**19.0.2.19.1 (2026-12-17)**
+
+- *Create Invoice*: when the import of the XML fails, the message goes
+  to *Error* with the reason, and no empty draft bill is left behind.
+  Until now the message went to *Invoice*, linked to an empty draft
+  bill.
+- *Get Invoice*: a message without a reference is no longer linked to an
+  invoice without a reference found for another message.
+- In the settings, *Review received invoices* and *Download only
+  received invoices* show the checkbox next to the label, with the
+  explanation below.
+
 **19.0.2.19.0 (2026-12-17)**
 
 - New button *Invoice* on the form of the message and on each row of the

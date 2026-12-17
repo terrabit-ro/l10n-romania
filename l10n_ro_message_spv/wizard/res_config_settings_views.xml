@@ -30,20 +30,20 @@
                     <label for="l10n_ro_spv_last_sync" class="col-lg-3 o_light_label" />
                     <field name="l10n_ro_spv_last_sync" />
                 </div>
-                <div class="row">
-                    <label
-                        for="l10n_ro_spv_review_required"
-                        class="col-lg-3 o_light_label"
-                    />
+                <setting
+                    id="l10n_ro_spv_review_required_setting"
+                    class="mt-3"
+                    help="Received invoices arrive in SPV messages as To Review and a bill can be created only from an accepted invoice."
+                >
                     <field name="l10n_ro_spv_review_required" />
-                </div>
-                <div class="row">
-                    <label
-                        for="l10n_ro_spv_download_received_only"
-                        class="col-lg-3 o_light_label"
-                    />
+                </setting>
+                <setting
+                    id="l10n_ro_spv_download_received_only_setting"
+                    class="mt-3"
+                    help="The cron downloads the archives of the received invoices only. The issued invoices are already in Odoo, their archives can still be downloaded from the message."
+                >
                     <field name="l10n_ro_spv_download_received_only" />
-                </div>
+                </setting>
             </xpath>
         </field>
     </record>

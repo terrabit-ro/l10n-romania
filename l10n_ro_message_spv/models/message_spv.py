@@ -12,6 +12,7 @@ from lxml import etree
 
 from odoo import api, fields, models
 from odoo.exceptions import UserError
+from odoo.tools import html2plaintext
 
 _logger = logging.getLogger(__name__)
 session = requests.Session()
@@ -557,8 +558,8 @@ class MessageSPV(models.Model):
                     i.l10n_ro_edi_download == m.name
                     or i.l10n_ro_edi_transaction == m.request_id
                     or i.l10n_ro_edi_index == m.request_id
-                    or i.ref == m.ref
-                    or i.name == m.ref
+                    # without a reference, any invoice without one matches
+                    or (m.ref and m.ref in (i.ref, i.name))
                 )
             )
             invoice = self._l10n_ro_best_invoice(invoice)
@@ -766,20 +767,29 @@ class MessageSPV(models.Model):
             )
             files_data = new_invoice._to_files_data(attachment_xml)
 
+            chatter_before = new_invoice.message_ids
             try:
                 # No savepoint around the import: core's
                 # rollbackable_transaction commits the cursor, which destroys
                 # any savepoint opened around it (RELEASE SAVEPOINT then fails
                 # and hides the real outcome). On failure core rolls back by
-                # itself and re-raises, so the cleanup below runs on a usable
-                # transaction.
-                new_invoice._extend_with_attachments(files_data)
+                # itself, so the cleanup below runs on a usable transaction.
+                imported = new_invoice._extend_with_attachments(files_data)
+                error = False
             except Exception as e:
+                imported = False
+                error = str(e)
+            if not imported:
+                # Core re-raises only RedirectWarning. Any other failure is
+                # logged in the chatter of the bill and the result is falsy.
+                error = error or message._l10n_ro_import_error(
+                    new_invoice, chatter_before, file_name
+                )
                 # No empty draft is left behind: it would keep the SPV ids
                 # and be found again instead of the real bill.
                 attachment_xml.unlink()
                 new_invoice.unlink()
-                message.write({"state": "error", "error": str(e)})
+                message.write({"state": "error", "error": error})
                 continue
 
             _logger.info(
@@ -830,6 +840,18 @@ class MessageSPV(models.Model):
                     or message.partner_id.id,
                 }
             )
+
+    def _l10n_ro_import_error(self, invoice, chatter_before, file_name):
+        """The reason of a failed import, read from the messages core posted
+        on the bill; a generic text when it posted none (no decoder)."""
+        self.ensure_one()
+        posted = (invoice.message_ids - chatter_before).sudo().sorted("id")
+        reasons = [html2plaintext(body).strip() for body in posted.mapped("body")]
+        return "\n".join(filter(None, reasons)) or self.env._(
+            "The file %(filename)s could not be imported: it is not a "
+            "supported electronic invoice.",
+            filename=file_name,
+        )
 
     def _render_anaf_pdf_bytes(self, no_validate=None):
         """Convert the invoice XML to PDF via the ANAF webservice.

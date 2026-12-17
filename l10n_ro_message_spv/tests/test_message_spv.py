@@ -13,6 +13,7 @@ from lxml import etree
 from odoo import fields
 from odoo.exceptions import UserError
 from odoo.tests import Form, tagged
+from odoo.tools import mute_logger
 from odoo.tools.misc import file_path
 
 from .common import TestMessageSPV
@@ -833,6 +834,100 @@ class TestMessageSPV(TestMessageSPV):
         message_no_zip.create_invoice()
         self.assertEqual(message_no_zip.state, "error")
         self.assertIn("No XML", message_no_zip.error)
+
+    def _assert_import_failed(self, message, text):
+        """The message is in error and no empty draft holds its SPV ids."""
+        self.assertEqual(message.state, "error")
+        self.assertIn(text, message.error)
+        self.assertFalse(message.invoice_id)
+        self.assertFalse(
+            self.env["account.move"].search(
+                [("l10n_ro_edi_download", "=", message.name)]
+            )
+        )
+
+    def test_create_invoice_decoder_exception(self):
+        """Core catches the exception of the decoder, logs it in the chatter
+        of the bill and returns None: the message must still end in error,
+        with the reason."""
+        message = self._create_message_with_zip(
+            "TEST_DECODER_EXC",
+            "REQ_DECODER_EXC",
+            EMBEDDED_PDF_XML,
+            partner_id=self.vendor.id,
+        )
+
+        def failing_decoder(invoice, file_data, new=False):
+            raise ValueError("Decoder failure")
+
+        with (
+            patch.object(
+                type(self.env["account.move"]),
+                "_get_edi_decoder",
+                lambda *args, **kwargs: {"priority": 20, "decoder": failing_decoder},
+            ),
+            mute_logger("odoo.addons.account.models.account_document_import_mixin"),
+        ):
+            message.create_invoice()
+        self._assert_import_failed(message, "Decoder failure")
+
+    def test_create_invoice_decoder_refuses_file(self):
+        """The decoder may refuse the file and give the reason."""
+        message = self._create_message_with_zip(
+            "TEST_DECODER_NO",
+            "REQ_DECODER_NO",
+            EMBEDDED_PDF_XML,
+            partner_id=self.vendor.id,
+        )
+        with patch.object(
+            type(self.env["account.move"]),
+            "_get_edi_decoder",
+            lambda *args, **kwargs: {
+                "priority": 20,
+                "decoder": lambda *a, **kw: "Refused by decoder",
+            },
+        ):
+            message.create_invoice()
+        self._assert_import_failed(message, "Refused by decoder")
+
+    def test_create_invoice_no_decoder(self):
+        """The XML is not an invoice: core finds no decoder and logs nothing
+        in the chatter."""
+        message = self._create_message_with_zip(
+            "TEST_NO_DECODER",
+            "REQ_NO_DECODER",
+            b"<root/>",
+            partner_id=self.vendor.id,
+        )
+        message.create_invoice()
+        self._assert_import_failed(message, "REQ_NO_DECODER.xml")
+
+    def test_message_without_ref_ignores_bill_without_ref(self):
+        """Two messages processed together: the bill without reference of
+        the first one is not linked to the second one, also without
+        reference."""
+        bill = self.env["account.move"].create(
+            {
+                "move_type": "in_invoice",
+                "partner_id": self.vendor.id,
+                "l10n_ro_edi_index": "REQ_NOREF_1",
+            }
+        )
+        self.assertFalse(bill.ref)
+        messages = self.env["l10n.ro.message.spv"].create(
+            [
+                {
+                    "name": f"MSG_NOREF_{index}",
+                    "request_id": f"REQ_NOREF_{index}",
+                    "company_id": self.env.company.id,
+                    "message_type": "in_invoice",
+                }
+                for index in (1, 2)
+            ]
+        )
+        messages.get_invoice_from_move()
+        self.assertEqual(messages[0].invoice_id, bill)
+        self.assertFalse(messages[1].invoice_id)
 
     def test_advanced_invoice_matching(self):
         """Testează potrivirea avansată a facturilor (get_invoice_from_move)"""
