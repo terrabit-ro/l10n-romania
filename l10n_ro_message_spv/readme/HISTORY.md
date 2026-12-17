@@ -1,3 +1,23 @@
+**20.0.2.20.0 (2026-12-17)**
+
+- *Get Invoice* (and the upgrade to 20.0.2.18.0 that runs it on the unlinked
+  messages) no longer links an invoice of another company. In a group of
+  companies, the invoice issued by one company has the same number as the
+  reference of the message received by the other one, and the upgrade stopped
+  with "no company crossover is allowed". The candidates are now only the
+  invoices of the company of the message and, for a message received, only
+  vendor documents (for a message sent, only customer documents).
+- The cron *Download ZIP SPV Message* asks ANAF only for the messages of the
+  last 60 days, the time ANAF keeps them. An older message used to fail and
+  was put back in the queue every day, forever.
+- New setting *Download only received invoices*: the cron downloads the
+  archives of the received invoices only.
+- The filter *In Invoices* also shows the received invoices paid with a
+  fiscal receipt (*In Receipt*).
+- *Create Invoice* no longer fails with "savepoint does not exist" when the
+  XML import commits the transaction, as Odoo core does. The draft bill is
+  linked to the message and the purchase order again.
+
 **20.0.2.18.1 (2026-11-26)**
 
 - Button icons use Material Symbols (`refresh`, `picture_as_pdf`, `code`, `folder_zip`, `attach_file`) instead of Font Awesome, which Odoo 20 no longer renders.
