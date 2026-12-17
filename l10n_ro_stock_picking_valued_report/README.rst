@@ -45,12 +45,20 @@ Installation
 
 To install this module, you need to:
 
-- clone the branch 16.0 of the repository
+- clone the branch 19.0 of the repository
   https://github.com/OCA/l10n-romania
 - add the path to this repository in your configuration (addons-path)
 - update the module list
 - search for "Romania - Stock Picking Valued Report" in your addons
 - install the module
+
+Changelog
+=========
+
+19.0.0.1.1 (2026-12-17)
+-----------------------
+
+- Documentation: the installation steps point to the 19.0 branch.
 
 Bug Tracker
 ===========

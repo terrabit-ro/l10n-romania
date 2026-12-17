@@ -32,14 +32,24 @@ Romania - Stock Accounting Reception In progress
 
 |badge1| |badge2| |badge3| |badge4| |badge5|
 
-The module is allows to register Receptions in Progress. As
-restrictions, you cannot change the quantity in invoices linked with
-purchase order marked as receptions in progress.
+The module allows you to register Receptions in Progress. The bill is
+created from the purchase order, for the ordered quantities. As a
+restriction, a purchase order marked as reception in progress can have
+only one bill: with more than one, its receipt cannot be validated.
 
 **Table of contents**
 
 .. contents::
    :local:
+
+Changelog
+=========
+
+19.0.1.1.1 (2026-12-17)
+-----------------------
+
+- Documentation: the restriction is one bill per purchase order, not the
+  quantity of the bill.
 
 Bug Tracker
 ===========
