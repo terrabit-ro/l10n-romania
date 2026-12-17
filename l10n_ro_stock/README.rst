@@ -46,12 +46,20 @@ Installation
 
 To install this module, you need to:
 
-- clone the branch 16.0 of the repository
+- clone the branch 20.0 of the repository
   https://github.com/OCA/l10n-romania
 - add the path to this repository in your configuration (addons-path)
 - update the module list
 - search for "Romania - Stock" in your addons
 - install the module
+
+Changelog
+=========
+
+20.0.0.4.2 (2026-12-17)
+-----------------------
+
+- Documentation: the installation steps point to the 20.0 branch.
 
 Bug Tracker
 ===========

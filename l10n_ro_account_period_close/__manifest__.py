@@ -11,7 +11,7 @@
         "security/ir.access.csv",
     ],
     "license": "AGPL-3",
-    "version": "20.0.1.1.0",
+    "version": "20.0.1.1.1",
     "author": "NextERP Romania,"
     "Forest and Biomass Romania,"
     "Odoo Community Association (OCA)",

@@ -1,3 +1,7 @@
+## 20.0.2.10.2 (2026-12-17)
+
+- Documentation: the installation steps point to the 20.0 branch.
+
 ## 20.0.2.10.1
 
 - A reception on a location with its own stock account is shown on that

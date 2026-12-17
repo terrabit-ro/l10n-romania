@@ -48,7 +48,7 @@ Installation
 
 To install this module, you need to:
 
-- clone the branch 14.0 of the repository
+- clone the branch 20.0 of the repository
   https://github.com/OCA/l10n-romania
 - add the path to this repository in your configuration (addons-path)
 - update the module list
@@ -61,6 +61,14 @@ Usage
 - Go to Customer Payment and print the "Receipt" Report
 - Go to Statement Operations (bank statement lines) and print the
   "Payment Disposal / Collection" Report
+
+Changelog
+=========
+
+20.0.1.0.1 (2026-12-17)
+-----------------------
+
+- Documentation: the installation steps point to the 20.0 branch.
 
 Bug Tracker
 ===========
