@@ -3,6 +3,7 @@
 
 import io
 import json
+import sys
 import zipfile
 from unittest.mock import MagicMock, patch
 
@@ -246,6 +247,64 @@ class TestMessageSPV(TestMessageSPV):
         self.assertTrue(message_spv.attachment_id)
         self.assertEqual(message_spv.download_attempts, 1)
 
+    def _create_cron_messages(self):
+        recent = fields.Datetime.now() - relativedelta(days=5)
+        old = fields.Datetime.now() - relativedelta(days=90)
+        vals = [
+            ("CRON_IN_RECENT", "in_invoice", recent, "draft"),
+            ("CRON_OUT_RECENT", "out_invoice", recent, "draft"),
+            ("CRON_IN_OLD", "in_invoice", old, "draft"),
+            ("CRON_IN_OLD_ERROR", "in_invoice", old, "error"),
+        ]
+        return {
+            name: self.env["l10n.ro.message.spv"].create(
+                {
+                    "name": name,
+                    "company_id": self.env.company.id,
+                    "message_type": message_type,
+                    "date": date,
+                    "state": state,
+                    "last_download_date": fields.Date.today() - relativedelta(days=1),
+                }
+            )
+            for name, message_type, date, state in vals
+        }
+
+    def _run_zip_cron(self):
+        downloaded = self.env["l10n.ro.message.spv"]
+
+        def fake_download(messages):
+            nonlocal downloaded
+            downloaded |= messages
+
+        with patch.object(
+            type(self.env["l10n.ro.message.spv"]),
+            "download_from_spv",
+            autospec=True,
+            side_effect=fake_download,
+        ):
+            self.env.company.l10n_ro_download_zip_message_spv(limit=10)
+        return downloaded
+
+    def test_cron_skips_messages_older_than_anaf_retention(self):
+        """ANAF keeps the messages 60 days: the cron no longer asks for older
+        ones, neither the drafts nor those that failed on a previous day."""
+        messages = self._create_cron_messages()
+        downloaded = self._run_zip_cron()
+        self.assertIn(messages["CRON_IN_RECENT"], downloaded)
+        self.assertIn(messages["CRON_OUT_RECENT"], downloaded)
+        self.assertNotIn(messages["CRON_IN_OLD"], downloaded)
+        self.assertNotIn(messages["CRON_IN_OLD_ERROR"], downloaded)
+        self.assertEqual(messages["CRON_IN_OLD_ERROR"].state, "error")
+
+    def test_cron_download_received_only(self):
+        """With the setting on, the cron downloads the received invoices only."""
+        self.env.company.l10n_ro_spv_download_received_only = True
+        messages = self._create_cron_messages()
+        downloaded = self._run_zip_cron()
+        self.assertIn(messages["CRON_IN_RECENT"], downloaded)
+        self.assertNotIn(messages["CRON_OUT_RECENT"], downloaded)
+
     def test_download_from_spv(self):
         # test descarcare zip from SPV
         message_spv = self.env["l10n.ro.message.spv"].create(
@@ -307,6 +366,51 @@ class TestMessageSPV(TestMessageSPV):
         file_name, xml_bytes = message_spv._get_xml_bytes()
         self.assertEqual(file_name, "5004111924.xml")
         self.assertIn(b"Invoice", xml_bytes)
+
+    def test_create_invoice_no_savepoint_around_import(self):
+        """The core import commits the cursor (rollbackable_transaction) in
+        production. That commit destroys a savepoint opened around the
+        import, so RELEASE SAVEPOINT fails with "savepoint does not exist"
+        (ticket #10054). Tests cannot commit, so check the cause: no
+        savepoint is opened by create_invoice around the import."""
+        message_spv = self.env["l10n.ro.message.spv"].create(
+            {
+                "name": "TEST_NOSAVEPOINT",
+                "request_id": "REQ_NOSAVEPOINT",
+                "company_id": self.env.company.id,
+                "message_type": "in_invoice",
+                "cif": "8486152",
+            }
+        )
+        file_invoice = file_path("l10n_ro_message_spv/tests/invoice.zip")
+        anaf_messages = {"content": open(file_invoice, "rb").read()}
+        with patch(
+            "odoo.addons.l10n_ro_message_spv.models.ciusro_document.make_efactura_request",
+            return_value=anaf_messages,
+        ):
+            message_spv.download_from_spv()
+
+        cr_class = type(self.env.cr)
+        original_savepoint = cr_class.savepoint
+        opened_from = []
+
+        def tracking_savepoint(cr, *args, **kwargs):
+            caller = sys._getframe(1)
+            opened_from.append(f"{caller.f_code.co_filename}:{caller.f_lineno}")
+            return original_savepoint(cr, *args, **kwargs)
+
+        with patch.object(cr_class, "savepoint", tracking_savepoint):
+            message_spv.create_invoice()
+        self.assertNotEqual(message_spv.state, "error", message_spv.error)
+        self.assertTrue(message_spv.invoice_id)
+        self.assertFalse(
+            [
+                c
+                for c in opened_from
+                if c.split(":")[0].endswith("models/message_spv.py")
+            ],
+            "create_invoice must not wrap the import in a savepoint",
+        )
 
     def test_create_invoice_materializes_xml_on_move(self):
         """create_invoice stores the XML once, directly on the bill, and
@@ -853,6 +957,48 @@ class TestMessageSPV(TestMessageSPV):
         self.assertEqual(message.invoice_id, bill)
         self.assertNotEqual(message.invoice_id, empty_draft)
 
+    def test_message_ignores_invoice_of_other_company(self):
+        """The invoice issued by a company of the group has the same number
+        as the reference of the message received by another company: the
+        message never links it (no company crossover)."""
+        other_company = self._create_other_company("Companie emitenta SPV")
+        journal = self.env["account.journal"].create(
+            {
+                "name": "Vanzari alta companie",
+                "code": "VAC",
+                "type": "sale",
+                "company_id": other_company.id,
+            }
+        )
+        issued = self.env["account.move"].create(
+            {
+                "move_type": "out_invoice",
+                "company_id": other_company.id,
+                "journal_id": journal.id,
+                "name": "UPO/2025/01788",
+                "partner_id": self.vendor.id,
+                "l10n_ro_edi_index": "4825173916",
+            }
+        )
+        message = self.env["l10n.ro.message.spv"].create(
+            {
+                "name": "4483880908",
+                "request_id": "4825173916",
+                "ref": "UPO/2025/01788",
+                "partner_id": self.vendor.id,
+                "message_type": "in_invoice",
+                "company_id": self.env.company.id,
+            }
+        )
+        message.get_invoice_from_move()
+        self.assertFalse(message.invoice_id)
+        self.assertNotEqual(message.invoice_id, issued)
+
+        # the vendor bill of its own company is still found
+        bill = self._create_posted_bill("UPO/2025/01788")
+        message.get_invoice_from_move()
+        self.assertEqual(message.invoice_id, bill)
+
     def test_best_invoice_ranking(self):
         """Posted first, then a draft with content, an empty draft last;
         cancelled invoices are never picked."""
@@ -1154,7 +1300,8 @@ class TestMessageSPV(TestMessageSPV):
         msg_dict = {
             "mesaje": [
                 {
-                    "data_creare": "202312120940",
+                    # recent: the ZIP cron skips what ANAF no longer keeps
+                    "data_creare": fields.Datetime.now().strftime("%Y%m%d%H%M"),
                     "cif": "23685159",
                     "id_solicitare": "CRON_REQ_1",
                     "detalii": "Factura emisa de 8486152",
