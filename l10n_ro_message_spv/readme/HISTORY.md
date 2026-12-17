@@ -1,3 +1,10 @@
+**19.0.2.19.0 (2026-12-17)**
+
+- New button *Invoice* on the form of the message and on each row of the list:
+  it opens the linked invoice.
+- *Show Invoice* opens the form when the selected messages have a single
+  invoice, instead of a list with one row.
+
 **19.0.2.18.1 (2026-11-25)**
 
 - *Get Invoice* (and the migration 19.0.2.17.0 that runs it on the unlinked
