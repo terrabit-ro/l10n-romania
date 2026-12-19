@@ -233,6 +233,13 @@ message, while ANAF has it.
 Changelog
 =========
 
+**19.0.2.19.2 (2026-12-19)**
+
+- The multi-company rule of the SPV messages has the standard form
+  ``['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]``.
+  The records the users see are the same. The old form
+  (``company_ids + [False]``) is not a plain list of conditions.
+
 **19.0.2.19.1 (2026-12-17)**
 
 - *Create Invoice*: when the import of the XML fails, the message goes

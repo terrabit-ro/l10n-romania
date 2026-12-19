@@ -3,6 +3,8 @@
     <record id="message_spv_comp_rule" model="ir.rule">
         <field name="name">Message SPV</field>
         <field name="model_id" ref="model_l10n_ro_message_spv" />
-        <field name="domain_force">[('company_id', 'in', company_ids + [False])]</field>
+        <field
+            name="domain_force"
+        >['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]</field>
     </record>
 </odoo>

@@ -610,6 +610,13 @@ message, while ANAF has it.</p>
 </div>
 <div class="section" id="changelog">
 <h4><a class="toc-backref" href="#toc-entry-2">Changelog</a></h4>
+<p><strong>19.0.2.19.2 (2026-12-19)</strong></p>
+<ul class="simple">
+<li>The multi-company rule of the SPV messages has the standard form
+<tt class="docutils literal"><span class="pre">['|',</span> ('company_id', <span class="pre">'=',</span> False), ('company_id', 'in', company_ids)]</tt>.
+The records the users see are the same. The old form
+(<tt class="docutils literal">company_ids + [False]</tt>) is not a plain list of conditions.</li>
+</ul>
 <p><strong>19.0.2.19.1 (2026-12-17)</strong></p>
 <ul class="simple">
 <li><em>Create Invoice</em>: when the import of the XML fails, the message goes
