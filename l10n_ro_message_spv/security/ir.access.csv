@@ -1,6 +1,8 @@
 id,name,model_id,group_id/id,operation,domain
 access_l10n_ro_message_spv,access_l10n_ro_message_spv,l10n.ro.message.spv,account.group_account_user,crud,
+access_l10n_ro_message_spv_manager,access_l10n_ro_message_spv_manager,l10n.ro.message.spv,account.group_account_manager,crud,
 access_l10n_ro_message_spv_user,access_l10n_ro_message_spv,l10n.ro.message.spv,account.group_account_readonly,r,
 access_l10n_ro_message_spv_billing,access_l10n_ro_message_spv_billing,l10n.ro.message.spv,account.group_account_invoice,r,
 message_spv_comp_rule,Message SPV,l10n.ro.message.spv,,crud,"['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]"
 access_l10n_ro_message_spv_reject,access_l10n_ro_message_spv_reject,l10n.ro.message.spv.reject,account.group_account_user,crud,
+access_l10n_ro_message_spv_reject_manager,access_l10n_ro_message_spv_reject_manager,l10n.ro.message.spv.reject,account.group_account_manager,crud,
