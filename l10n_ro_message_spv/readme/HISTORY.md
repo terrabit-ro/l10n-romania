@@ -1,3 +1,10 @@
+**20.0.2.21.2 (2026-12-23)**
+
+- The accounting *Administrator* has explicit access rights on the SPV messages
+  and on the reject wizard. In Enterprise nothing changes for the users: the
+  Administrator already includes the Bookkeeper. In Community the Administrator
+  can now also change the messages, not only read them.
+
 **20.0.2.21.1 (2026-12-19)**
 
 - The multi-company rule of the SPV messages has the standard form
