@@ -2077,3 +2077,23 @@ class TestMessageSPV(TestMessageSPV):
         arch = message_obj.get_views([(False, "list")])["views"]["list"]["arch"]
         for name in actions:
             self.assertIn(f'name="{name}"', arch)
+
+    def test_manager_has_own_access(self):
+        """The accounting administrator has its own access rights: the menu
+        must not depend only on the rights of the groups it implies."""
+        manager = self.env.ref("account.group_account_manager")
+        for model in ("l10n.ro.message.spv", "l10n.ro.message.spv.reject"):
+            access = self.env["ir.model.access"].search(
+                [("model_id.model", "=", model), ("group_id", "=", manager.id)]
+            )
+            self.assertRecordValues(
+                access,
+                [
+                    {
+                        "perm_read": True,
+                        "perm_write": True,
+                        "perm_create": True,
+                        "perm_unlink": True,
+                    }
+                ],
+            )
