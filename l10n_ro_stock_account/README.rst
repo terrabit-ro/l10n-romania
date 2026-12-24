@@ -213,6 +213,15 @@ Changelog
     the whole stock, so what they took together over it was not marked
     and never compensated.
 
+- Fix the price difference of negative stock being posted twice when a
+  reception is validated together with the delivery or the transfer that
+  takes its goods: once in the compensation entry and once in the entry
+  of the move itself, made afterwards with the corrected value. The move
+  now takes the corrected value and no compensation entry is posted: the
+  average cost after the reception, or the FIFO layers. A transfer
+  validated with the reception of its goods hands over the corrected
+  cost to its destination. Only the moves that took more than the stock
+  on hand get the new average cost.
 - Fix the FIFO value of a sublocation when the lines of a reception go
   to several sublocations: each of them took the quantity of the whole
   move. The value of the quants, the remaining quantity of the reception
@@ -229,6 +238,13 @@ after the update:
   reception.
 - Moves validated together before the update and not marked are not
   compensated by the next reception; correct the difference manually.
+- Compensation entries of receptions validated together with a delivery,
+  or with an internal transfer of an average cost product, before the
+  update: the difference is in the stock account twice. Reverse only the
+  lines of those moves, then compare the stock account with the stock
+  report. Do not reverse them for internal transfers of FIFO products:
+  their entries are correct, only the value of the move, and so the
+  stock report, is wrong.
 - The FIFO stock in sublocations of a split reception can change its
   value without a journal entry, and past deliveries from them can have
   a wrong cost: compare the current stock value with the stock account.

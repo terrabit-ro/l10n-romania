@@ -190,6 +190,11 @@ class StockMove(models.Model):
             self = self.with_context(  # noqa: PLW0642
                 l10n_ro_fifo_valued_move_ids=valued_ids
             )
+        # The moves validated together get their entry only after all of them
+        # are valued: see `_fifo_neg_apply_compensation`.
+        self = self.with_context(  # noqa: PLW0642
+            l10n_ro_validating_move_ids=(self | moves_out_fifo_splitted).ids
+        )
         return super(StockMove, self | moves_out_fifo_splitted)._action_done(
             cancel_backorder=cancel_backorder
         )
@@ -288,9 +293,55 @@ class StockMove(models.Model):
             and m.product_id.cost_method in ("fifo", "average")
             and not m.product_id.lot_valuated
         )
-        for move in ins:
+        for move in ins._fifo_neg_sort_by_source():
+            if move.is_out and move.product_id.cost_method == "average":
+                # An internal transfer hands over the cost of its source, which
+                # the incoming moves before it can have changed.
+                move.value = move.sudo()._get_value()
             move._fifo_neg_apply_compensation()
         return res
+
+    def _fifo_neg_sort_by_source(self):
+        """Incoming moves in the order the goods go through the locations: a
+        transfer comes after the moves that bring goods to its source."""
+        todo = self.sorted(lambda move: bool(move.is_out))
+        result = self.browse()
+        while todo:
+            move = next(
+                (
+                    move
+                    for move in todo
+                    if not (todo - move).filtered(
+                        lambda m, move=move: m.product_id == move.product_id
+                        and m.location_dest_id == move.location_id
+                    )
+                ),
+                todo[0],  # goods going round in a circle
+            )
+            result |= move
+            todo -= move
+        return result
+
+    def _fifo_neg_revalue_average(self, compensated_qty):
+        """Value a move of an average cost product at the cost after the
+        reception it is validated with, as if the reception came first."""
+        self.ensure_one()
+        valued_qty = self._get_valued_qty()
+        if self.is_in:
+            value = self.sudo()._get_value()
+        else:
+            product = self.product_id.with_company(self.company_id)
+            value = product.standard_price * valued_qty
+        pending_qty = self.fifo_neg_pending_qty - compensated_qty
+        self.write(
+            {
+                "value": value,
+                "fifo_neg_pending_qty": pending_qty,
+                "fifo_neg_origin_value": value / valued_qty * pending_qty
+                if valued_qty
+                else 0,
+            }
+        )
 
     def _get_value_from_origin_move(
         self,
@@ -511,6 +562,7 @@ class StockMove(models.Model):
         )
         if not pending_moves:
             return
+        validating_ids = self.env.context.get("l10n_ro_validating_move_ids", ())
         in_price = self.value / valued_qty
         remaining_in_qty = valued_qty
         line_vals = []
@@ -519,6 +571,13 @@ class StockMove(models.Model):
                 break
             consume_qty = min(out_move.fifo_neg_pending_qty, remaining_in_qty)
             if not consume_qty:
+                continue
+            # Validated together with this reception: the entry of the move is
+            # not posted yet and will take its corrected value.
+            same_batch = out_move.id in validating_ids and not out_move.account_move_id
+            if same_batch and out_move.product_id.cost_method != "fifo":
+                out_move._fifo_neg_revalue_average(consume_qty)
+                remaining_in_qty -= consume_qty
                 continue
             unit_origin = (
                 out_move.fifo_neg_origin_value / out_move.fifo_neg_pending_qty
@@ -538,6 +597,24 @@ class StockMove(models.Model):
             )
             remaining_in_qty -= consume_qty
             if self.company_id.currency_id.is_zero(delta):
+                continue
+            if same_batch:
+                if out_move.is_in:
+                    # Valued again as incoming, a FIFO transfer would go back to
+                    # the value of the split: keep the corrected one on it.
+                    self.env["product.value"].sudo().with_context(
+                        l10n_ro_skip_set_value=True
+                    ).create(
+                        {
+                            "move_id": out_move.id,
+                            "value": out_move.value,
+                            "company_id": out_move.company_id.id,
+                            "description": self.env._(
+                                "Negative stock compensation %s",
+                                self.reference or self.name,
+                            ),
+                        }
+                    )
                 continue
             line_vals += self._fifo_neg_build_adjust_lines(out_move, delta, consume_qty)
         if not line_vals:

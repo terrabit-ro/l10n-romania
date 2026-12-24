@@ -319,6 +319,8 @@ class StockMove(models.Model):
 
     def _set_value(self, correction_quantity=None):
         """Set the value of the move"""
+        if self.env.context.get("l10n_ro_skip_set_value"):
+            return None
         # Dropship moves gain nothing from core's own _set_value (they never
         # satisfy its is_in/_is_out branches), but core still adds their
         # product to `products_to_recompute` (keyed on `is_dropship or
