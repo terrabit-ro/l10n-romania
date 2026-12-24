@@ -200,6 +200,39 @@ Performance notes
 Changelog
 =========
 
+19.0.1.18.6
+-----------
+
+- Fix the negative stock pending quantity of the moves of average cost
+  products, which the next reception compensates with a journal entry:
+
+  - an internal transfer moving less than its demand was marked although
+    the goods were on hand, because the demand was compared with the
+    stock and not the quantity moved;
+  - moves of the same product validated together were each compared with
+    the whole stock, so what they took together over it was not marked
+    and never compensated.
+
+- Fix the FIFO value of a sublocation when the lines of a reception go
+  to several sublocations: each of them took the quantity of the whole
+  move. The value of the quants, the remaining quantity of the reception
+  and the value of the deliveries from the sublocation were wrong. A
+  move now counts in a location only with the quantity that went there.
+
+Moves already done and the entries already posted are not changed. Check
+after the update:
+
+- Done internal transfers of average cost products that still have a
+  negative stock pending quantity although the goods were on hand: the
+  next reception at another price still posts a compensation entry for
+  them. Clear their pending quantity and initial value before that
+  reception.
+- Moves validated together before the update and not marked are not
+  compensated by the next reception; correct the difference manually.
+- The FIFO stock in sublocations of a split reception can change its
+  value without a journal entry, and past deliveries from them can have
+  a wrong cost: compare the current stock value with the stock account.
+
 19.0.1.18.5
 -----------
 

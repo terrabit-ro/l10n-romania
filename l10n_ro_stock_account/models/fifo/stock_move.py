@@ -74,8 +74,9 @@ class StockMove(models.Model):
         for move in ro_fifo_moves:
             move.remaining_qty = 0
             # The header of the move can point to a parent location while its
-            # lines went to a sublocation: look at both.
-            locations = move.location_dest_id | move.move_line_ids.location_dest_id
+            # lines went to one or more sublocations: the lines tell where the
+            # goods are.
+            locations = move.move_line_ids.location_dest_id
             for location in locations.filtered(lambda loc: loc._should_be_valued()):
                 remaining_by_product = move.product_id._get_remaining_moves_ro(
                     location=location
@@ -84,6 +85,19 @@ class StockMove(models.Model):
                     move, 0
                 )
         return res
+
+    def _l10n_ro_get_location_valued_qty(self, location):
+        """Valued quantity of the move that went to ``location``: only a part
+        of it when the lines of the move go to several locations."""
+        self.ensure_one()
+        if self.move_line_ids.location_dest_id <= location:
+            return self._get_valued_qty()
+        lines = self._get_in_move_lines() if self.is_in else self._get_out_move_lines()
+        return sum(
+            lines.filtered(lambda line: line.location_dest_id == location).mapped(
+                "quantity_product_uom"
+            )
+        )
 
     def search_remaining_qty(self, operator, value):
         """For companies with ``fifo_per_location``, iterate per location so
@@ -228,23 +242,38 @@ class StockMove(models.Model):
             and m._is_out()
             and m.product_id.cost_method == "average"
             and not m.product_id.lot_valuated
-            and not m.fifo_neg_pending_qty
         )
+        # The internal transfers are valued on their own before the outgoing
+        # moves validated with them, so some can be marked already: what they
+        # found in the stock comes off first, and they are not marked again.
+        avg_out_moves = avg_out_moves.sorted(lambda m: not m.fifo_neg_pending_qty)
+        available = {}
         for move in avg_out_moves:
-            product_at_loc = move.product_id.with_company(move.company_id).with_context(
-                location=move.location_id.id
-            )
-            qty_avail_before = product_at_loc.qty_available
             valued_qty = move._get_valued_qty()
             if not valued_qty:
                 continue
+            # Not `valued_qty`: on an internal transfer it is the demand, which
+            # the quantity really moved can be less than.
+            quantity = sum(move._get_out_move_lines().mapped("quantity_product_uom"))
             # Deficit = how much of this OUT exceeded the on-hand stock at
-            # the source. (qty_available is measured BEFORE state=done, so
-            # it does not yet include this OUT's effect.)
-            deficit = valued_qty - max(0, qty_avail_before)
+            # the source. qty_available is measured BEFORE state=done, so it
+            # does not include the effect of any move of this batch: the moves
+            # validated together consume the same stock one after the other.
+            key = (move.company_id, move.product_id, move.location_id)
+            if key not in available:
+                available[key] = (
+                    move.product_id.with_company(move.company_id)
+                    .with_context(location=move.location_id.id)
+                    .qty_available
+                )
+            if move.fifo_neg_pending_qty:
+                available[key] -= quantity - move.fifo_neg_pending_qty
+                continue
+            deficit = quantity - max(0, available[key])
+            available[key] -= quantity
             if move.product_id.uom_id.compare(deficit, 0) <= 0:
                 continue
-            unit_price = move.value / valued_qty if valued_qty else 0
+            unit_price = move.value / valued_qty
             move.write(
                 {
                     "fifo_neg_pending_qty": deficit,
