@@ -200,6 +200,40 @@ Performance notes
 Changelog
 =========
 
+20.0.1.15.4
+-----------
+
+- Fix the value of a product (``total_value``) and the remaining
+  quantity of its incoming moves being zero when the stock sits in a
+  sublocation while the header of the move still points to the parent
+  location, as on moves done before the header was aligned with its
+  lines, or moves whose lines go to several sublocations. The
+  per-location FIFO now takes the location of the goods from the move
+  lines. A move split over several sublocations counts in each of them
+  only with the quantity that went there.
+
+- Fix the negative stock pending quantity of the moves of average cost
+  products, which the next reception compensates with a journal entry:
+
+  - an internal transfer over the stock on hand was marked with an
+    initial value of zero, so the compensation posted the whole value of
+    the reception instead of the price difference;
+  - a transfer moving less than its demand was marked although the goods
+    were on hand;
+  - a done move valued again after the location went negative took over
+    a deficit that was not its own;
+  - moves of the same product validated together were each marked with
+    the whole deficit.
+
+  The deficit is now found once, before the validation. Moves already
+  marked and the entries already posted are not changed.
+
+- Fix the 19.0.0.1.0 migration script marking
+  ``l10n_ro_stock_account_notice`` as installed on databases where the
+  module was not installed, so Odoo logged "Some modules are not loaded"
+  at every start. A new migration script uninstalls the module on the
+  databases already left in that state.
+
 20.0.1.15.3
 -----------
 
