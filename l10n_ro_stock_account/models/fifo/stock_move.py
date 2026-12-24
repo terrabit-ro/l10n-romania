@@ -73,15 +73,31 @@ class StockMove(models.Model):
         ro_fifo_moves.fetch(["location_dest_id", "product_id"])
         for move in ro_fifo_moves:
             move.remaining_qty = 0
-            if move.location_dest_id._should_be_valued():
-                location = move.location_dest_id
+            # The header of the move can point to a parent location while its
+            # lines went to one or more sublocations: the lines tell where the
+            # goods are.
+            locations = move.move_line_ids.location_dest_id
+            for location in locations.filtered(lambda loc: loc._should_be_valued()):
                 remaining_by_product = move.product_id._get_remaining_moves_ro(
                     location=location
                 )
-                move.remaining_qty = remaining_by_product.get(move.product_id, {}).get(
+                move.remaining_qty += remaining_by_product.get(move.product_id, {}).get(
                     move, 0
                 )
         return res
+
+    def _l10n_ro_get_location_valued_qty(self, location):
+        """Valued quantity of the move that went to ``location``: only a part
+        of it when the lines of the move go to several locations."""
+        self.ensure_one()
+        if self.move_line_ids.location_dest_id <= location:
+            return self._get_valued_qty()
+        lines = self._get_in_move_lines() if self.is_in else self._get_out_move_lines()
+        return sum(
+            lines.filtered(lambda line: line.location_dest_id == location).mapped(
+                "quantity_product_uom"
+            )
+        )
 
     def search_remaining_qty(self, operator, value):
         """For companies with ``fifo_per_location``, iterate per location so
@@ -174,9 +190,47 @@ class StockMove(models.Model):
             self = self.with_context(  # noqa: PLW0642
                 l10n_ro_fifo_valued_move_ids=valued_ids
             )
+        self = self.with_context(  # noqa: PLW0642
+            l10n_ro_avg_neg_deficits=self._l10n_ro_get_avg_neg_deficits()
+        )
         return super(StockMove, self | moves_out_fifo_splitted)._action_done(
             cancel_backorder=cancel_backorder
         )
+
+    def _l10n_ro_get_avg_neg_deficits(self):
+        """Quantity each outgoing move of an average cost product takes over
+        the stock on hand at its source location, by move id.
+
+        Has to be called before the moves are done, while the stock on hand
+        still includes the goods they take out. The moves validated together
+        consume the same stock one after the other."""
+        deficits = {}
+        available = {}
+        for move in self:
+            if (
+                move.state in ("done", "cancel")
+                or not move.company_id.fifo_per_location
+                or not move.company_id.fifo_location_negative_compensation
+                or move.product_id.cost_method != "average"
+                or move.product_id.lot_valuated
+                or not move._is_out()
+            ):
+                continue
+            # Not `_get_valued_qty`: on a transfer it is the demand, which the
+            # quantity really moved can be less than.
+            quantity = sum(move._get_out_move_lines().mapped("quantity_product_uom"))
+            key = (move.company_id, move.product_id, move.location_id)
+            if key not in available:
+                available[key] = (
+                    move.product_id.with_company(move.company_id)
+                    .with_context(location=move.location_id.id)
+                    .qty_available
+                )
+            deficit = quantity - max(0, available[key])
+            available[key] -= quantity
+            if move.product_id.uom_id.compare(deficit, 0) > 0:
+                deficits[move.id] = deficit
+        return deficits
 
     def _set_value(self, recompute_date=None, skip_check=False):
         ro_fifo_out_moves = self.filtered(
@@ -220,36 +274,22 @@ class StockMove(models.Model):
         # AVG: mark outgoing moves that consumed more than the on-hand qty
         # at the source location, so they get compensated on the next IN.
         # For FIFO this is handled by the explicit split into FIFO layers.
-        avg_out_moves = self.filtered(
-            lambda m: m.company_id.fifo_per_location
-            and m.company_id.fifo_location_negative_compensation
-            and m._is_out()
-            and m.product_id.cost_method == "average"
-            and not m.product_id.lot_valuated
-            and not m.fifo_neg_pending_qty
-        )
-        for move in avg_out_moves:
-            product_at_loc = move.product_id.with_company(move.company_id).with_context(
-                location=move.location_id.id
-            )
-            qty_avail_before = product_at_loc.qty_available
+        # The deficit is the one found before the validation: an internal
+        # transfer is valued several times (before the validation, as outgoing,
+        # as incoming), and any done move can be valued again later, when the
+        # on-hand qty no longer tells what the move had found in the location.
+        deficits = self.env.context.get("l10n_ro_avg_neg_deficits") or {}
+        for move in self:
+            deficit = deficits.get(move.id)
+            if not deficit or move.state != "done" or move.fifo_neg_pending_qty:
+                continue
             valued_qty = move._get_valued_qty()
             if not valued_qty:
                 continue
-            # Deficit = how much of this OUT exceeded the on-hand stock at
-            # the source. 20.0 values the outgoing moves once they are done,
-            # when qty_available already includes this OUT's effect: add it
-            # back to get the stock before the move.
-            if move.state == "done":
-                qty_avail_before += valued_qty
-            deficit = valued_qty - max(0, qty_avail_before)
-            if move.product_id.uom_id.compare(deficit, 0) <= 0:
-                continue
-            unit_price = abs(move.value) / valued_qty if valued_qty else 0
             move.write(
                 {
                     "fifo_neg_pending_qty": deficit,
-                    "fifo_neg_origin_value": unit_price * deficit,
+                    "fifo_neg_origin_value": abs(move.value) / valued_qty * deficit,
                 }
             )
         # Negative stock compensation on incoming moves (FIFO and AVG).
