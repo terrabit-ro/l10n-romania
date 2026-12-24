@@ -213,14 +213,53 @@ class StockMove(models.Model):
         # compensated here and not at each valuation, so that the outgoing
         # moves validated together with the reception get the correction in
         # their own entry, instead of a second one on top of it.
-        moves_in = self._l10n_ro_filter_compensating_moves()
-        # The receptions first: a transfer may be corrected by them, before it
-        # corrects in turn the moves of its destination.
-        for move in moves_in.sorted(lambda m: (bool(m.is_out), m.date, m.id)):
+        moves_in = self._l10n_ro_filter_compensating_moves().sorted(
+            lambda m: (m.date, m.id)
+        )
+        transfers = moves_in.filtered("is_out")
+        for move in moves_in - transfers:
             move.with_context(
                 l10n_ro_unposted_move_ids=self.ids
             )._fifo_neg_apply_compensation()
+        # Then the transfers, following the goods: one that brings goods in the
+        # source of another one comes first.
+        while transfers:
+            move = next(
+                (
+                    m
+                    for m in transfers
+                    if m.location_id
+                    not in (transfers - m)
+                    .filtered(lambda t, m=m: t.product_id == m.product_id)
+                    .location_dest_id
+                ),
+                transfers[0],
+            )
+            if move.product_id.cost_method == "average" and not move.account_move_id:
+                move._l10n_ro_revalue_avg_transfer(transfers)
+            move.with_context(
+                l10n_ro_unposted_move_ids=self.ids
+            )._fifo_neg_apply_compensation()
+            transfers -= move
         return super()._create_account_move()
+
+    def _l10n_ro_revalue_avg_transfer(self, transfers_to_value):
+        """Value again an average cost transfer that has no entry yet, once the
+        moves before it have their final value: the cost of its source location
+        depends on them. What is still missing waits at the cost used."""
+        self.ensure_one()
+        value = (
+            self.sudo()
+            .with_context(l10n_ro_transfers_to_value=transfers_to_value.ids)
+            ._get_value()
+        )
+        valued_qty = self._get_valued_qty()
+        vals = {"value": value}
+        if self.fifo_neg_pending_qty and valued_qty:
+            vals["fifo_neg_origin_value"] = (
+                value / valued_qty * self.fifo_neg_pending_qty
+            )
+        self.write(vals)
 
     def _l10n_ro_filter_compensating_moves(self):
         return self.filtered(
@@ -576,8 +615,8 @@ class StockMove(models.Model):
                 and out_move.is_in
                 and out_move.product_id.cost_method == "average"
             ):
-                # An average cost transfer is valued after the receptions of
-                # the same validation, at a cost that already includes them.
+                # `_l10n_ro_revalue_avg_transfer` values it afterwards, at a
+                # cost that already includes this move.
                 delta = 0
             # 20.0: the value of an outgoing move is negative, but a move both
             # incoming and outgoing (internal transfer) is valued as incoming,

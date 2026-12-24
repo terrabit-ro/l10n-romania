@@ -199,3 +199,95 @@ class TestBatchNegativeCompensation(TestROStockCommon):
         )
         self.assertAlmostEqual(sum(lines.mapped("balance")), -456.0)
         self.assertFalse(self._all_moves(product).fifo_neg_compensation_move_ids)
+
+    def _source_balance(self, product):
+        """Balance of the outgoing entries on the stock account of the source."""
+        return self._balance(
+            product, self.location1.l10n_ro_property_stock_valuation_account_id
+        )
+
+    def test_average_transfer_partly_compensated(self):
+        """12 moved with 4 on hand and 6 received: 2 wait at the cost used."""
+        product = self.product_avg
+        self._prepare(product, self.suppliers, self.location1, 4.0, 40.0)._action_done()
+        reception = self._prepare(product, self.suppliers, self.location1, 6.0, 100.0)
+        transfer = self._prepare(product, self.location1, self.location2, 12.0)
+        (reception | transfer)._action_done()
+        # 12 x 76
+        self.assertAlmostEqual(transfer.value, 912.0)
+        self.assertAlmostEqual(transfer.fifo_neg_pending_qty, 2.0)
+        self.assertAlmostEqual(transfer.fifo_neg_origin_value, 152.0)
+
+        self._prepare(
+            product, self.suppliers, self.location1, 2.0, 100.0
+        )._action_done()
+        # 160 + 600 + 200: all that came in the location went out
+        self.assertAlmostEqual(transfer.value, 960.0)
+        self.assertAlmostEqual(self._source_balance(product), -960.0)
+
+    def test_average_transfer_after_an_older_deficit(self):
+        """The reception first covers the older delivery, then the transfer
+        takes what is left, at the cost of the reception."""
+        product = self.product_avg
+        self._prepare(product, self.suppliers, self.location2, 1.0, 40.0)._action_done()
+        delivery = self._prepare(product, self.location1, self.customers, 2.0)
+        delivery._action_done()
+        self.assertAlmostEqual(delivery.fifo_neg_pending_qty, 2.0)
+        reception = self._prepare(product, self.suppliers, self.location1, 6.0, 100.0)
+        transfer = self._prepare(product, self.location1, self.location2, 4.0)
+        (reception | transfer)._action_done()
+
+        self.assertAlmostEqual(-delivery.value, 200.0)
+        self.assertAlmostEqual(transfer.value, 400.0)
+        self.assertAlmostEqual(self._source_balance(product), -600.0)
+
+    def test_average_transfer_after_a_delivery(self):
+        """Without negative stock: the delivery lowers the value on hand."""
+        product = self.product_avg
+        self._prepare(
+            product, self.suppliers, self.location1, 10.0, 40.0
+        )._action_done()
+        self._prepare(product, self.location1, self.customers, 5.0)._action_done()
+        transfer = self._prepare(product, self.location1, self.location2, 5.0)
+        transfer._action_done()
+        self.assertAlmostEqual(transfer.value, 200.0)
+        self.assertAlmostEqual(self._source_balance(product), -400.0)
+
+    def test_average_transfers_share_the_cost(self):
+        """Two transfers with the reception: both at (4 x 40 + 8 x 100) / 12."""
+        product = self.product_avg
+        self._prepare(product, self.suppliers, self.location1, 4.0, 40.0)._action_done()
+        reception = self._prepare(product, self.suppliers, self.location1, 8.0, 100.0)
+        first = self._prepare(product, self.location1, self.location2, 6.0)
+        second = self._prepare(product, self.location1, self.location2, 6.0)
+        (reception | first | second)._action_done()
+        self.assertAlmostEqual(first.value, 480.0)
+        self.assertAlmostEqual(second.value, 480.0)
+        self.assertAlmostEqual(self._source_balance(product), -960.0)
+
+    def test_reception_transfer_and_delivery_in_any_order(self):
+        """The goods received at 100 are moved, then delivered, all at once."""
+        for product in (self.product_avg, self.product_fifo):
+            for transfer_first in (True, False):
+                with self.subTest(product=product.name, transfer_first=transfer_first):
+                    self._prepare(
+                        product, self.suppliers, self.location, 1.0, 40.0
+                    )._action_done()
+                    out_before = self._expense(product)
+                    args = {
+                        "transfer": (self.location1, self.location2),
+                        "delivery": (self.location2, self.customers),
+                    }
+                    names = ["transfer", "delivery"]
+                    if not transfer_first:
+                        names.reverse()
+                    moves = {
+                        name: self._prepare(product, *args[name], 6.0) for name in names
+                    }
+                    reception = self._prepare(
+                        product, self.suppliers, self.location1, 6.0, 100.0
+                    )
+                    (moves["transfer"] | moves["delivery"] | reception)._action_done()
+                    self.assertAlmostEqual(moves["transfer"].value, 600.0)
+                    self.assertAlmostEqual(-moves["delivery"].value, 600.0)
+                    self.assertAlmostEqual(self._expense(product) - out_before, 600.0)

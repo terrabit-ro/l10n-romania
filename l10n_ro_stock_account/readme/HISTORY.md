@@ -28,6 +28,14 @@
   the corrected value: 6 pieces at the old cost of 40, received at 100, gave 960
   on 607 / 371 instead of 600. The moves validated together now get the
   correction only in their own entry. Entries already posted are not changed.
+- Fix the value of an internal transfer of an average cost product from a
+  location with its own stock account, after goods had left that location. In
+  Odoo 20 the value of an outgoing move is negative and was added to the value
+  on hand instead of lowering it: 10 received at 40, 5 delivered, then 5 moved
+  gave 600 instead of 200. The transfers already done are not changed: check
+  them on the databases already used on 20.0.
+- An average cost transfer validated together with the receptions of its source
+  is valued after them, and what is still missing waits at that same cost.
 - Fix the 19.0.0.1.0 migration script marking `l10n_ro_stock_account_notice` as
   installed on databases where the module was not installed, so Odoo logged "Some
   modules are not loaded" at every start. A new migration script uninstalls the
