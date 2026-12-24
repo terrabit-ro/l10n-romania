@@ -21,6 +21,13 @@
 
   The deficit is now found once, before the validation. Moves already marked and
   the entries already posted are not changed.
+- Fix the cost posted twice when a reception and an outgoing move of the same
+  goods are validated together and the outgoing move is over the stock on hand
+  (FIFO and average cost). The outgoing move was corrected with the price of the
+  reception, the correction was posted, and then its own entry was created from
+  the corrected value: 6 pieces at the old cost of 40, received at 100, gave 960
+  on 607 / 371 instead of 600. The moves validated together now get the
+  correction only in their own entry. Entries already posted are not changed.
 - Fix the 19.0.0.1.0 migration script marking `l10n_ro_stock_account_notice` as
   installed on databases where the module was not installed, so Odoo logged "Some
   modules are not loaded" at every start. A new migration script uninstalls the

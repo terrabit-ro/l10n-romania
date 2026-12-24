@@ -1,0 +1,201 @@
+# Copyright (C) 2026 Terrabit
+# License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl.html).
+
+from odoo.tests import tagged
+
+from .common import TestROStockCommon
+
+
+@tagged("post_install", "-at_install")
+class TestBatchNegativeCompensation(TestROStockCommon):
+    """A reception and an outgoing move of the same goods validated together.
+
+    The outgoing move is valued first, at the old cost, then corrected by the
+    reception. Its journal entry is created at the end, from the corrected
+    value: the correction must not be posted a second time.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.env.company.fifo_location_negative_compensation = True
+        cls.customers = cls.env.ref("stock.stock_location_customers")
+        cls.suppliers = cls.env.ref("stock.stock_location_suppliers")
+
+    def _prepare(self, product, location_src, location_dest, qty, unit_cost=None):
+        move = self.env["stock.move"].create(
+            {
+                "company_id": self.env.company.id,
+                "location_id": location_src.id,
+                "location_dest_id": location_dest.id,
+                "product_id": product.id,
+                "uom_id": product.uom_id.id,
+                "product_uom_qty": qty,
+            }
+        )
+        move._action_confirm(merge=False)
+        move._set_quantity_done(qty)
+        move.picked = True
+        if unit_cost is not None:
+            move.value_manual = unit_cost * qty
+        return move
+
+    def _all_moves(self, product):
+        return self.env["stock.move"].search([("product_id", "=", product.id)])
+
+    def _balance(self, product, accounts):
+        """Posted by the outgoing moves and by their corrections."""
+        moves = self._all_moves(product)
+        entries = (
+            moves.filtered(lambda m: m.is_out).account_move_id
+            | moves.fifo_neg_compensation_move_ids
+        )
+        lines = entries.line_ids.filtered(lambda line: line.account_id in accounts)
+        return sum(lines.mapped("balance"))
+
+    def _expense(self, product):
+        return self._balance(
+            product,
+            self._all_moves(product).account_move_id.line_ids.account_id.filtered(
+                lambda account: account.code.startswith("607")
+            ),
+        )
+
+    def _stock(self, product):
+        return self._balance(
+            product,
+            self._all_moves(product).account_move_id.line_ids.account_id.filtered(
+                lambda account: account.code.startswith("371")
+            ),
+        )
+
+    def _check_delivery(self, product, on_hand, reversed_order=False):
+        """``on_hand`` pieces at 40, 6 received at 100 and 6 delivered."""
+        # The cost of the product before the lot, from another location
+        self._prepare(product, self.suppliers, self.location2, 1.0, 40.0)._action_done()
+        if on_hand:
+            self._prepare(
+                product, self.suppliers, self.location1, on_hand, 40.0
+            )._action_done()
+        reception = self._prepare(product, self.suppliers, self.location1, 6.0, 100.0)
+        delivery = self._prepare(product, self.location1, self.customers, 6.0)
+        moves = delivery | reception if reversed_order else reception | delivery
+        moves._action_done()
+
+        self.assertAlmostEqual(reception.value, 600.0)
+        deliveries = self._all_moves(product).filtered(
+            lambda m: m.location_dest_id == self.customers
+        )
+        self.assertAlmostEqual(sum(deliveries.mapped("quantity")), 6.0)
+        expected = on_hand * 40.0 + (6.0 - on_hand) * 100.0
+        self.assertAlmostEqual(-sum(deliveries.mapped("value")), expected)
+        self.assertAlmostEqual(self._expense(product), expected)
+        self.assertAlmostEqual(self._stock(product), -expected)
+        self.assertAlmostEqual(sum(deliveries.mapped("fifo_neg_pending_qty")), 0.0)
+
+    def test_average_delivery_with_its_reception(self):
+        self._check_delivery(self.product_avg, 0.0)
+
+    def test_average_delivery_with_its_reception_other_order(self):
+        self._check_delivery(self.product_avg, 0.0, reversed_order=True)
+
+    def test_average_delivery_partly_on_hand(self):
+        self._check_delivery(self.product_avg, 4.0)
+
+    def test_fifo_delivery_with_its_reception(self):
+        self._check_delivery(self.product_fifo, 0.0)
+
+    def test_fifo_delivery_partly_on_hand(self):
+        self._check_delivery(self.product_fifo, 4.0)
+
+    def _check_transfer(self, product):
+        """The transfer takes to the destination the cost of the reception."""
+        self._prepare(product, self.suppliers, self.location2, 1.0, 40.0)._action_done()
+        reception = self._prepare(product, self.suppliers, self.location1, 6.0, 100.0)
+        transfer = self._prepare(product, self.location1, self.location2, 6.0)
+        (reception | transfer)._action_done()
+
+        self.assertAlmostEqual(transfer.value, 600.0)
+        entries = (
+            transfer.account_move_id
+            | self._all_moves(product).fifo_neg_compensation_move_ids
+        )
+        source = self.location1.l10n_ro_property_stock_valuation_account_id
+        self.assertTrue(source)
+        lines = entries.line_ids.filtered(lambda line: line.account_id == source)
+        self.assertAlmostEqual(sum(lines.mapped("balance")), -600.0)
+        self.assertAlmostEqual(transfer.fifo_neg_pending_qty, 0.0)
+
+    def test_average_transfer_with_its_reception(self):
+        self._check_transfer(self.product_avg)
+
+    def test_fifo_transfer_with_its_reception(self):
+        self._check_transfer(self.product_fifo)
+
+    def test_reception_after_the_delivery_is_posted_apart(self):
+        """Validated one after the other: a separate correction, as before."""
+        for product in (self.product_avg, self.product_fifo):
+            with self.subTest(product=product.name):
+                self._prepare(
+                    product, self.suppliers, self.location2, 1.0, 40.0
+                )._action_done()
+                delivery = self._prepare(product, self.location1, self.customers, 6.0)
+                delivery._action_done()
+                first_entry = delivery.account_move_id
+                self._prepare(
+                    product, self.suppliers, self.location1, 6.0, 100.0
+                )._action_done()
+
+                self.assertEqual(delivery.account_move_id, first_entry)
+                self.assertEqual(
+                    len(self._all_moves(product).fifo_neg_compensation_move_ids), 1
+                )
+                self.assertAlmostEqual(self._expense(product), 600.0)
+                self.assertAlmostEqual(self._stock(product), -600.0)
+
+    def test_reception_corrects_only_once(self):
+        """10 delivered with 6 received: 4 wait for the next reception, not for
+        the next valuation of the same one (e.g. by its vendor bill)."""
+        for product in (self.product_avg, self.product_fifo):
+            with self.subTest(product=product.name):
+                self._prepare(
+                    product, self.suppliers, self.location2, 1.0, 40.0
+                )._action_done()
+                reception = self._prepare(
+                    product, self.suppliers, self.location1, 6.0, 100.0
+                )
+                delivery = self._prepare(product, self.location1, self.customers, 10.0)
+                (reception | delivery)._action_done()
+                self.assertAlmostEqual(delivery.fifo_neg_pending_qty, 4.0)
+                # 6 x 100 + 4 x 40
+                self.assertAlmostEqual(self._expense(product), 760.0)
+
+                reception._set_value()
+                self.assertAlmostEqual(delivery.fifo_neg_pending_qty, 4.0)
+                self.assertAlmostEqual(self._expense(product), 760.0)
+
+                self._prepare(
+                    product, self.suppliers, self.location1, 4.0, 50.0
+                )._action_done()
+                self.assertAlmostEqual(delivery.fifo_neg_pending_qty, 0.0)
+                # 6 x 100 + 4 x 50
+                self.assertAlmostEqual(self._expense(product), 800.0)
+                self.assertAlmostEqual(self._stock(product), -800.0)
+
+    def test_average_transfer_partly_on_hand(self):
+        """The transfer takes the average cost of the location, which already
+        includes the reception: 4 x 40 + 6 x 100 over 10 pieces."""
+        product = self.product_avg
+        self._prepare(product, self.suppliers, self.location1, 4.0, 40.0)._action_done()
+        reception = self._prepare(product, self.suppliers, self.location1, 6.0, 100.0)
+        transfer = self._prepare(product, self.location1, self.location2, 6.0)
+        (reception | transfer)._action_done()
+
+        self.assertAlmostEqual(transfer.fifo_neg_pending_qty, 0.0)
+        self.assertAlmostEqual(transfer.value, 456.0)
+        source = self.location1.l10n_ro_property_stock_valuation_account_id
+        lines = transfer.account_move_id.line_ids.filtered(
+            lambda line: line.account_id == source
+        )
+        self.assertAlmostEqual(sum(lines.mapped("balance")), -456.0)
+        self.assertFalse(self._all_moves(product).fifo_neg_compensation_move_ids)

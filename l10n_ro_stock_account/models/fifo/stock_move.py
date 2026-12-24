@@ -43,6 +43,13 @@ class StockMove(models.Model):
         copy=False,
         readonly=True,
     )
+    fifo_neg_compensated_qty = fields.Float(
+        string="Negative Stock Compensated Qty",
+        copy=False,
+        readonly=True,
+        help="Quantity of this incoming move already used to correct the value of "
+        "moves done on negative stock.",
+    )
     fifo_neg_compensation_move_ids = fields.One2many(
         "account.move",
         "fifo_neg_origin_move_id",
@@ -153,6 +160,7 @@ class StockMove(models.Model):
         return super()._compute_remaining_value()
 
     def _action_done(self, cancel_backorder=False):
+        env = self.env
         ro_fifo_moves_out = self.filtered(
             lambda m: m._is_out()
             and m.product_id.cost_method == "fifo"
@@ -191,10 +199,36 @@ class StockMove(models.Model):
                 l10n_ro_fifo_valued_move_ids=valued_ids
             )
         self = self.with_context(  # noqa: PLW0642
-            l10n_ro_avg_neg_deficits=self._l10n_ro_get_avg_neg_deficits()
+            l10n_ro_avg_neg_deficits=self._l10n_ro_get_avg_neg_deficits(),
+            l10n_ro_fifo_defer_compensation=True,
         )
-        return super(StockMove, self | moves_out_fifo_splitted)._action_done(
+        res = super(StockMove, self | moves_out_fifo_splitted)._action_done(
             cancel_backorder=cancel_backorder
+        )
+        return res.with_env(env)
+
+    def _create_account_move(self):
+        # Called once by core at the end of the validation, when all the moves
+        # are valued and none of them has its entry yet. The negative stock is
+        # compensated here and not at each valuation, so that the outgoing
+        # moves validated together with the reception get the correction in
+        # their own entry, instead of a second one on top of it.
+        moves_in = self._l10n_ro_filter_compensating_moves()
+        # The receptions first: a transfer may be corrected by them, before it
+        # corrects in turn the moves of its destination.
+        for move in moves_in.sorted(lambda m: (bool(m.is_out), m.date, m.id)):
+            move.with_context(
+                l10n_ro_unposted_move_ids=self.ids
+            )._fifo_neg_apply_compensation()
+        return super()._create_account_move()
+
+    def _l10n_ro_filter_compensating_moves(self):
+        return self.filtered(
+            lambda m: m.company_id.fifo_per_location
+            and m.company_id.fifo_location_negative_compensation
+            and m.is_in
+            and m.product_id.cost_method in ("fifo", "average")
+            and not m.product_id.lot_valuated
         )
 
     def _l10n_ro_get_avg_neg_deficits(self):
@@ -293,15 +327,10 @@ class StockMove(models.Model):
                 }
             )
         # Negative stock compensation on incoming moves (FIFO and AVG).
-        ins = self.filtered(
-            lambda m: m.company_id.fifo_per_location
-            and m.company_id.fifo_location_negative_compensation
-            and m.is_in
-            and m.product_id.cost_method in ("fifo", "average")
-            and not m.product_id.lot_valuated
-        )
-        for move in ins:
-            move._fifo_neg_apply_compensation()
+        # During the validation it waits for `_create_account_move`.
+        if not self.env.context.get("l10n_ro_fifo_defer_compensation"):
+            for move in self._l10n_ro_filter_compensating_moves():
+                move._fifo_neg_apply_compensation()
         return res
 
     def _get_value_from_origin_move(
@@ -496,10 +525,15 @@ class StockMove(models.Model):
 
         Idempotent: if this incoming move has already generated compensation
         entries (e.g. _set_value is re-called when the invoice is posted),
-        we return immediately to avoid doubling the effect."""
+        we return immediately to avoid doubling the effect.
+
+        The outgoing moves validated together with this one
+        (``l10n_ro_unposted_move_ids`` in the context) have no entry yet: only
+        their value is corrected, and their own entry is created from it."""
         self.ensure_one()
-        if self.sudo().fifo_neg_compensation_move_ids:
+        if self.sudo().fifo_neg_compensation_move_ids or self.fifo_neg_compensated_qty:
             return
+        unposted_ids = set(self.env.context.get("l10n_ro_unposted_move_ids", ()))
         location = self.location_dest_id
         if not location._should_be_valued():
             return
@@ -528,6 +562,7 @@ class StockMove(models.Model):
             consume_qty = min(out_move.fifo_neg_pending_qty, remaining_in_qty)
             if not consume_qty:
                 continue
+            unposted = out_move.id in unposted_ids and not out_move.account_move_id
             unit_origin = (
                 out_move.fifo_neg_origin_value / out_move.fifo_neg_pending_qty
                 if out_move.fifo_neg_pending_qty
@@ -536,6 +571,14 @@ class StockMove(models.Model):
             old_value_for_qty = unit_origin * consume_qty
             new_value_for_qty = in_price * consume_qty
             delta = new_value_for_qty - old_value_for_qty
+            if (
+                unposted
+                and out_move.is_in
+                and out_move.product_id.cost_method == "average"
+            ):
+                # An average cost transfer is valued after the receptions of
+                # the same validation, at a cost that already includes them.
+                delta = 0
             # 20.0: the value of an outgoing move is negative, but a move both
             # incoming and outgoing (internal transfer) is valued as incoming,
             # positive (see `_get_l10n_ro_value`).
@@ -549,9 +592,12 @@ class StockMove(models.Model):
                 }
             )
             remaining_in_qty -= consume_qty
+            if unposted:
+                continue
             if self.company_id.currency_id.is_zero(delta):
                 continue
             line_vals += self._fifo_neg_build_adjust_lines(out_move, delta, consume_qty)
+        self.fifo_neg_compensated_qty = valued_qty - remaining_in_qty
         if not line_vals:
             return
         journal = self.company_id.account_stock_journal_id
