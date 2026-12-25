@@ -2,6 +2,7 @@
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl.html).
 
 from datetime import timedelta
+from itertools import permutations
 
 from odoo import fields
 from odoo.tests import tagged
@@ -213,3 +214,89 @@ class TestROStockNegativeSameBatch(TestROStockCommon):
                 self.assertAlmostEqual(self._source_balance(product), 600.0)
 
             self._for_each_case(check)
+
+    def _check_average(self, stock, specs, expected, orders=None):
+        """``specs``: quantity received (positive, with its price) or delivered
+        (negative), in the order of creation. The stock account has to keep the
+        value of the stock on hand, whatever the order of the validation."""
+        product = self.product_avg
+        for order in orders or permutations(range(len(specs))):
+            with self.subTest(order=order), self.env.cr.savepoint() as sp:
+                if stock:
+                    self._prepare(
+                        product, self.suppliers, self.location1, stock, 40
+                    )._action_done()
+                moves = []
+                received = stock * 40
+                for qty, price in specs:
+                    if qty > 0:
+                        moves.append(
+                            self._prepare(
+                                product, self.suppliers, self.location1, qty, price
+                            )
+                        )
+                        received += qty * price
+                    else:
+                        moves.append(
+                            self._prepare(product, self.location1, self.customers, -qty)
+                        )
+                self.env["stock.move"].concat(*(moves[i] for i in order))._action_done()
+                deliveries = [move for move in moves if move.is_out]
+                for delivery, value in zip(deliveries, expected, strict=True):
+                    self.assertAlmostEqual(delivery.value, value)
+                    self.assertAlmostEqual(delivery.fifo_neg_pending_qty, 0.0)
+                self.assertAlmostEqual(self._source_balance(product), sum(expected))
+                product.invalidate_recordset()
+                self.assertAlmostEqual(received - sum(expected), product.total_value)
+                sp.rollback()
+                self.env.invalidate_all()
+
+    def test_avg_delivery_created_before_the_reception(self):
+        """3 pieces go out at 40 and 3 at 100: 3 remain at 100."""
+        self._check_average(3, [(-6, 0), (6, 100)], [420.0])
+
+    def test_avg_delivery_created_after_the_reception(self):
+        self._check_average(3, [(6, 100), (-6, 0)], [480.0])
+
+    def test_avg_two_deliveries_after_the_reception(self):
+        """Only one is over the stock on hand, both cost 6 x 70."""
+        self._check_average(6, [(6, 100), (-6, 0), (-6, 0)], [420.0, 420.0])
+
+    def test_avg_reception_between_two_deliveries(self):
+        self._check_average(6, [(-6, 0), (6, 100), (-6, 0)], [240.0, 600.0])
+
+    def test_avg_delivery_between_two_receptions(self):
+        """The second reception counts only for the pieces still missing."""
+        self._check_average(3, [(6, 100), (-6, 0), (4, 50)], [480.0])
+        self._check_average(3, [(2, 100), (-6, 0), (4, 50)], [370.0])
+
+    def test_avg_delivery_partly_compensated(self):
+        """6 x (3 x 40 + 2 x 100) / 5 = 384, then the last piece from 64 to 100."""
+        product = self.product_avg
+        self._prepare(product, self.suppliers, self.location1, 3, 40)._action_done()
+        reception = self._prepare(product, self.suppliers, self.location1, 2, 100)
+        delivery = self._prepare(product, self.location1, self.customers, 6)
+        (reception | delivery)._action_done()
+        self.assertAlmostEqual(delivery.value, 384.0)
+        self.assertAlmostEqual(delivery.fifo_neg_pending_qty, 1.0)
+        self._prepare(product, self.suppliers, self.location1, 4, 100)._action_done()
+        self.assertAlmostEqual(self._source_balance(product), 420.0)
+
+    def test_avg_delivery_and_transfer_after_the_reception(self):
+        product = self.product_avg
+        for reverse in (False, True):
+            with self.subTest(reverse=reverse), self.env.cr.savepoint() as sp:
+                self._prepare(
+                    product, self.suppliers, self.location1, 6, 40
+                )._action_done()
+                reception = self._prepare(
+                    product, self.suppliers, self.location1, 6, 100
+                )
+                delivery = self._prepare(product, self.location1, self.customers, 6)
+                transfer = self._prepare(product, self.location1, self.location2, 6)
+                self._validate_together([reception, delivery, transfer], reverse)
+                self.assertAlmostEqual(delivery.value, 420.0)
+                self.assertAlmostEqual(transfer.value, 420.0)
+                self.assertAlmostEqual(self._source_balance(product), 840.0)
+                sp.rollback()
+                self.env.invalidate_all()
