@@ -41,6 +41,7 @@
   reception for its whole quantity, as on 19.0: 3 on hand at 40, 6 received at
   100 and 6 delivered cost 480, not 420. The stock account keeps the value of the
   remaining stock. The average is the one of the company, not of the warehouse.
+  The other deliveries of the product in the same validation get the same cost.
   A reception created after the delivery corrects only the missing pieces, in
   the order in which Odoo computes the average cost.
 - Fix the 19.0.0.1.0 migration script marking `l10n_ro_stock_account_notice` as

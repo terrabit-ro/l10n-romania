@@ -373,3 +373,37 @@ class TestBatchNegativeCompensation(TestROStockCommon):
         )._action_done()
         self.assertAlmostEqual(self._expense(product), 420.0)
         self._check_stock_account(product, 720.0)
+
+    def test_average_deliveries_share_the_average_cost(self):
+        """6 on hand at 40, 6 received at 100, two deliveries of 6: only the
+        second one takes more than the stock, but both cost 6 x 70. Nothing
+        stays in the stock account."""
+        for reverse in (False, True):
+            with self.subTest(reverse=reverse):
+                product = self.product_avg.copy()
+                self._prepare(
+                    product, self.suppliers, self.location1, 6.0, 40.0
+                )._action_done()
+                reception = self._prepare(
+                    product, self.suppliers, self.location1, 6.0, 100.0
+                )
+                first = self._prepare(product, self.location1, self.customers, 6.0)
+                second = self._prepare(product, self.location1, self.customers, 6.0)
+                deliveries = second | first if reverse else first | second
+                (reception | deliveries)._action_done()
+                self.assertAlmostEqual(-first.value, 420.0)
+                self.assertAlmostEqual(-second.value, 420.0)
+                self.assertAlmostEqual(self._expense(product), 840.0)
+                self._check_stock_account(product, 840.0)
+
+    def test_average_delivery_on_hand_with_a_transfer(self):
+        """The delivery is covered by the stock, the transfer is not."""
+        product = self.product_avg
+        self._prepare(product, self.suppliers, self.location1, 6.0, 40.0)._action_done()
+        reception = self._prepare(product, self.suppliers, self.location1, 6.0, 100.0)
+        delivery = self._prepare(product, self.location1, self.customers, 6.0)
+        transfer = self._prepare(product, self.location1, self.location2, 6.0)
+        (reception | delivery | transfer)._action_done()
+        self.assertAlmostEqual(-delivery.value, 420.0)
+        self.assertAlmostEqual(transfer.value, 420.0)
+        self.assertAlmostEqual(self._source_balance(product), -840.0)

@@ -261,9 +261,12 @@ class StockMove(models.Model):
         return opening
 
     def _l10n_ro_revalue_avg_deliveries(self):
-        """Value again the average cost deliveries that took more than the stock
-        on hand, at the average cost after the receptions validated together
-        with them. Returns their ids.
+        """Value again the average cost deliveries at the average cost after the
+        receptions validated together with them. Returns their ids.
+
+        Only for the products of which a move took more than the stock on hand,
+        but then for all their deliveries: what one of them leaves out would
+        stay in the stock account.
 
         Core rebuilds the average cost from the moves ordered by date and id.
         Only the receptions before the delivery in that order count, otherwise
@@ -277,7 +280,6 @@ class StockMove(models.Model):
                 key not in opening
                 or not delivery.is_out
                 or delivery.is_in
-                or not delivery.fifo_neg_pending_qty
                 or delivery.account_move_id
             ):
                 continue
