@@ -66,12 +66,14 @@ class ProductProduct(models.Model):
             ("company_id", "=", self.env.company.id),
             ("state", "=", "done"),
         ]
-        if at_date:
-            domain.append(("date", "<=", at_date))
-        move_obj = self.env["stock.move"].sudo()
+        # The locations come from the move lines, where the goods really are:
+        # the header of a move can point to a parent location (moves done
+        # before the header was aligned with its lines, or lines going to
+        # several sublocations), and the stock there would be left out.
+        line_obj = self.env["stock.move.line"].sudo()
         locations = self.env["stock.location"]
         for location_field in ("location_id", "location_dest_id"):
-            for (location,) in move_obj._read_group(domain, groupby=[location_field]):
+            for (location,) in line_obj._read_group(domain, groupby=[location_field]):
                 locations |= location
         product = self.sudo(False)._with_valuation_context()
         if at_date:
@@ -100,6 +102,12 @@ class ProductProduct(models.Model):
             if not moves:
                 continue
             qty_by_move = {m: m.quantity for m in moves[1:]}
+            if location:
+                for move in moves[1:]:
+                    if move.move_line_ids.location_dest_id != location:
+                        qty_by_move[move] = move._l10n_ro_get_location_valued_qty(
+                            location
+                        )
             qty_by_move[moves[0]] = remaining_qty
             moves_qty_by_product[product] = qty_by_move
         return moves_qty_by_product
@@ -210,6 +218,16 @@ class ProductProduct(models.Model):
                 # move are taken as they are now.
                 move_values = move._get_value_data()
                 move_values["move_id"] = move.id
+            if location and move.move_line_ids.location_dest_id != location:
+                # Only a part of the move is in this location
+                location_qty = (
+                    move._l10n_ro_get_location_valued_qty(location)
+                    if at_date
+                    else remaining_moves[move]
+                )
+                if move_values["quantity"]:
+                    move_values["value"] *= location_qty / move_values["quantity"]
+                move_values["quantity"] = location_qty
             rem_qty = move_values["quantity"]
             move_value = move_values["value"]
             # A move in the stack can have nothing left to consume: an incoming
@@ -325,7 +343,16 @@ class ProductProduct(models.Model):
         if at_date:
             moves_domain &= Domain([("date", "<=", at_date)])
         if location:
-            moves_domain &= Domain([("location_dest_id", "=", location.id)])
+            # By the location of the lines, not the one of the move header, which
+            # can be a parent of the location holding the goods.
+            moves_domain &= Domain(
+                "move_line_ids",
+                "any",
+                [
+                    ("product_id", "=", self.id),
+                    ("location_dest_id", "=", location.id),
+                ],
+            )
         if external_location:
             moves_domain &= Domain([("is_out", "=", True)])
         else:
@@ -359,7 +386,11 @@ class ProductProduct(models.Model):
         while self.uom_id.compare(fifo_stack_size, 0) > 0 and idx < len(moves_in):
             move = moves_in[idx]
             idx += 1
-            in_qty = move._get_valued_qty()
+            in_qty = (
+                move._l10n_ro_get_location_valued_qty(location)
+                if location
+                else move._get_valued_qty()
+            )
             # Moves that value nothing (all lines excluded from valuation,
             # quantity corrected to 0 after validation) must not enter the
             # stack: they would be reported with a remaining quantity of zero.

@@ -192,3 +192,105 @@ class TestAVGInternalTransfer(TestROStockCommon):
             == self.location2.l10n_ro_property_stock_valuation_account_id
         )
         self.assertAlmostEqual(sum(dest_lines.mapped("balance")), move.value)
+
+    def _get_compensations(self):
+        moves = self.env["stock.move"].search(
+            [("product_id", "=", self.product_avg.id)]
+        )
+        return moves.fifo_neg_compensation_move_ids
+
+    def test_transfer_emptying_location_is_not_negative_stock(self):
+        """The goods were on hand: a later reception at another price must not
+        change the transfer, nor post a compensation entry."""
+        self._receive(self.location1, 6.0, 40.0)
+
+        move = self._transfer(self.location1, self.location2, 6.0)
+        self.assertAlmostEqual(move.value, 240.0)
+        self.assertAlmostEqual(move.fifo_neg_pending_qty, 0.0)
+        self.assertAlmostEqual(move.fifo_neg_origin_value, 0.0)
+
+        self._receive(self.location1, 6.0, 100.0)
+        self.assertAlmostEqual(move.value, 240.0)
+        self.assertFalse(self._get_compensations())
+
+    def test_transfer_of_most_of_the_stock_is_not_negative_stock(self):
+        """What is left in the location (4) is less than what was moved (6)."""
+        self._receive(self.location1, 10.0, 40.0)
+
+        move = self._transfer(self.location1, self.location2, 6.0)
+        self.assertAlmostEqual(move.fifo_neg_pending_qty, 0.0)
+
+        self._receive(self.location1, 6.0, 100.0)
+        self.assertAlmostEqual(move.value, 240.0)
+        self.assertFalse(self._get_compensations())
+
+    def _prepare_move(self, location_src, location_dest, demand, quantity=None):
+        move = self.env["stock.move"].create(
+            {
+                "company_id": self.env.company.id,
+                "location_id": location_src.id,
+                "location_dest_id": location_dest.id,
+                "product_id": self.product_avg.id,
+                "uom_id": self.product_avg.uom_id.id,
+                "product_uom_qty": demand,
+            }
+        )
+        move._action_confirm(merge=False)
+        move._set_quantity_done(demand if quantity is None else quantity)
+        move.picked = True
+        return move
+
+    def test_partial_transfer_is_not_negative_stock(self):
+        """The demand (10) is over the stock (6), the quantity moved (4) not."""
+        self._receive(self.location1, 6.0, 40.0)
+
+        move = self._prepare_move(self.location1, self.location2, 10.0, 4.0)
+        move._action_done()
+
+        self.assertAlmostEqual(move.quantity, 4.0)
+        self.assertAlmostEqual(move.value, 160.0)
+        self.assertAlmostEqual(move.fifo_neg_pending_qty, 0.0)
+
+    def test_revalued_transfer_is_not_negative_stock(self):
+        """A done transfer valued again after the location went negative by
+        another move must not take over that deficit."""
+        self._receive(self.location1, 6.0, 40.0)
+        move = self._transfer(self.location1, self.location2, 6.0)
+        customers = self.env.ref("stock.stock_location_customers")
+        delivery = self._transfer(self.location1, customers, 4.0)
+        self.assertAlmostEqual(delivery.fifo_neg_pending_qty, 4.0)
+
+        move.value_manual = 250.0
+
+        self.assertAlmostEqual(move.value, 250.0)
+        self.assertAlmostEqual(move.fifo_neg_pending_qty, 0.0)
+
+    def test_moves_validated_together_share_the_deficit(self):
+        """10 on hand, 6 + 6 moved at once: 2 are missing, not 2 for each."""
+        customers = self.env.ref("stock.stock_location_customers")
+        for location_dest in (customers, self.location2):
+            with self.subTest(location_dest=location_dest.name):
+                on_hand = self.product_avg.with_context(
+                    location=self.location1.id
+                ).qty_available
+                self._receive(self.location1, 10.0 - on_hand, 40.0)
+                moves = self._prepare_move(
+                    self.location1, location_dest, 6.0
+                ) | self._prepare_move(self.location1, location_dest, 6.0)
+                moves._action_done()
+                self.assertAlmostEqual(sum(moves.mapped("fifo_neg_pending_qty")), 2.0)
+
+    def test_transfer_over_the_stock_is_compensated(self):
+        """Only the quantity really missing (3 of 4) waits for a reception."""
+        self._receive(self.location1, 1.0, 40.0)
+
+        move = self._transfer(self.location1, self.location2, 4.0)
+        self.assertAlmostEqual(move.value, 160.0)
+        self.assertAlmostEqual(move.fifo_neg_pending_qty, 3.0)
+        self.assertAlmostEqual(move.fifo_neg_origin_value, 120.0)
+
+        self._receive(self.location1, 3.0, 100.0)
+        self.assertAlmostEqual(move.fifo_neg_pending_qty, 0.0)
+        # 1 x 40 + 3 x 100
+        self.assertAlmostEqual(move.value, 340.0)
+        self.assertEqual(len(self._get_compensations()), 1)

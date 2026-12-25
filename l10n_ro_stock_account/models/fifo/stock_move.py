@@ -43,6 +43,13 @@ class StockMove(models.Model):
         copy=False,
         readonly=True,
     )
+    fifo_neg_compensated_qty = fields.Float(
+        string="Negative Stock Compensated Qty",
+        copy=False,
+        readonly=True,
+        help="Quantity of this incoming move already used to correct the value of "
+        "moves done on negative stock.",
+    )
     fifo_neg_compensation_move_ids = fields.One2many(
         "account.move",
         "fifo_neg_origin_move_id",
@@ -73,15 +80,31 @@ class StockMove(models.Model):
         ro_fifo_moves.fetch(["location_dest_id", "product_id"])
         for move in ro_fifo_moves:
             move.remaining_qty = 0
-            if move.location_dest_id._should_be_valued():
-                location = move.location_dest_id
+            # The header of the move can point to a parent location while its
+            # lines went to one or more sublocations: the lines tell where the
+            # goods are.
+            locations = move.move_line_ids.location_dest_id
+            for location in locations.filtered(lambda loc: loc._should_be_valued()):
                 remaining_by_product = move.product_id._get_remaining_moves_ro(
                     location=location
                 )
-                move.remaining_qty = remaining_by_product.get(move.product_id, {}).get(
+                move.remaining_qty += remaining_by_product.get(move.product_id, {}).get(
                     move, 0
                 )
         return res
+
+    def _l10n_ro_get_location_valued_qty(self, location):
+        """Valued quantity of the move that went to ``location``: only a part
+        of it when the lines of the move go to several locations."""
+        self.ensure_one()
+        if self.move_line_ids.location_dest_id <= location:
+            return self._get_valued_qty()
+        lines = self._get_in_move_lines() if self.is_in else self._get_out_move_lines()
+        return sum(
+            lines.filtered(lambda line: line.location_dest_id == location).mapped(
+                "quantity_product_uom"
+            )
+        )
 
     def search_remaining_qty(self, operator, value):
         """For companies with ``fifo_per_location``, iterate per location so
@@ -137,6 +160,7 @@ class StockMove(models.Model):
         return super()._compute_remaining_value()
 
     def _action_done(self, cancel_backorder=False):
+        env = self.env
         ro_fifo_moves_out = self.filtered(
             lambda m: m._is_out()
             and m.product_id.cost_method == "fifo"
@@ -174,9 +198,187 @@ class StockMove(models.Model):
             self = self.with_context(  # noqa: PLW0642
                 l10n_ro_fifo_valued_move_ids=valued_ids
             )
-        return super(StockMove, self | moves_out_fifo_splitted)._action_done(
+        deficits = self._l10n_ro_get_avg_neg_deficits()
+        self = self.with_context(  # noqa: PLW0642
+            l10n_ro_avg_neg_deficits=deficits,
+            l10n_ro_avg_opening=self.browse(deficits)._l10n_ro_get_avg_opening(),
+            l10n_ro_fifo_defer_compensation=True,
+        )
+        res = super(StockMove, self | moves_out_fifo_splitted)._action_done(
             cancel_backorder=cancel_backorder
         )
+        return res.with_env(env)
+
+    def _create_account_move(self):
+        # Called once by core at the end of the validation, when all the moves
+        # are valued and none of them has its entry yet. The negative stock is
+        # compensated here and not at each valuation, so that the outgoing
+        # moves validated together with the reception get the correction in
+        # their own entry, instead of a second one on top of it.
+        moves_in = self._l10n_ro_filter_compensating_moves().sorted(
+            lambda m: (m.date, m.id)
+        )
+        transfers = moves_in.filtered("is_out")
+        revalued_ids = self._l10n_ro_revalue_avg_deliveries()
+        for move in moves_in - transfers:
+            move.with_context(
+                l10n_ro_unposted_move_ids=self.ids,
+                l10n_ro_avg_revalued_ids=revalued_ids,
+            )._fifo_neg_apply_compensation()
+        # Then the transfers, following the goods: one that brings goods in the
+        # source of another one comes first.
+        while transfers:
+            move = next(
+                (
+                    m
+                    for m in transfers
+                    if m.location_id
+                    not in (transfers - m)
+                    .filtered(lambda t, m=m: t.product_id == m.product_id)
+                    .location_dest_id
+                ),
+                transfers[0],
+            )
+            if move.product_id.cost_method == "average" and not move.account_move_id:
+                move._l10n_ro_revalue_avg_transfer(transfers)
+            move.with_context(
+                l10n_ro_unposted_move_ids=self.ids,
+                l10n_ro_avg_revalued_ids=revalued_ids,
+            )._fifo_neg_apply_compensation()
+            transfers -= move
+        return super()._create_account_move()
+
+    def _l10n_ro_get_avg_opening(self):
+        """Quantity and average cost of the products before the validation, by
+        company and product."""
+        opening = {}
+        for move in self:
+            product = move.product_id.with_company(move.company_id)
+            opening[move.company_id.id, product.id] = (
+                product._with_valuation_context().qty_available,
+                product.standard_price,
+            )
+        return opening
+
+    def _l10n_ro_revalue_avg_deliveries(self):
+        """Value again the average cost deliveries at the average cost after the
+        receptions validated together with them. Returns their ids.
+
+        Only for the products of which a move took more than the stock on hand,
+        but then for all their deliveries: what one of them leaves out would
+        stay in the stock account.
+
+        Core rebuilds the average cost from the moves ordered by date and id.
+        Only the receptions before the delivery in that order count, otherwise
+        the stock account would not keep the value of the remaining stock. The
+        ones after it correct the delivery like any later reception."""
+        opening = self.env.context.get("l10n_ro_avg_opening") or {}
+        revalued_ids = []
+        for delivery in self:
+            key = (delivery.company_id.id, delivery.product_id.id)
+            if (
+                key not in opening
+                or not delivery.is_out
+                or delivery.is_in
+                or delivery.account_move_id
+            ):
+                continue
+            quantity, cost = opening[key]
+            has_reception = False
+            for move in self.sorted(lambda m: (m.date, m.id)):
+                if move == delivery:
+                    break
+                # A transfer does not change the quantity of the company
+                if (
+                    move.company_id != delivery.company_id
+                    or move.product_id != delivery.product_id
+                    or move.is_in == move.is_out
+                ):
+                    continue
+                move_qty = move._get_valued_qty()
+                if move.is_out:
+                    quantity -= move_qty
+                elif move_qty:
+                    # Same rule as `_run_avco`
+                    if quantity > 0:
+                        cost = (quantity * cost + move.value) / (quantity + move_qty)
+                    else:
+                        cost = move.value / move_qty
+                    quantity += move_qty
+                    has_reception = True
+            if not has_reception:
+                continue
+            delivery.write(
+                {
+                    "value": -cost * delivery._get_valued_qty(),
+                    "fifo_neg_origin_value": cost * delivery.fifo_neg_pending_qty,
+                }
+            )
+            revalued_ids.append(delivery.id)
+        return revalued_ids
+
+    def _l10n_ro_revalue_avg_transfer(self, transfers_to_value):
+        """Value again an average cost transfer that has no entry yet, once the
+        moves before it have their final value: the cost of its source location
+        depends on them. What is still missing waits at the cost used."""
+        self.ensure_one()
+        value = (
+            self.sudo()
+            .with_context(l10n_ro_transfers_to_value=transfers_to_value.ids)
+            ._get_value()
+        )
+        valued_qty = self._get_valued_qty()
+        vals = {"value": value}
+        if self.fifo_neg_pending_qty and valued_qty:
+            vals["fifo_neg_origin_value"] = (
+                value / valued_qty * self.fifo_neg_pending_qty
+            )
+        self.write(vals)
+
+    def _l10n_ro_filter_compensating_moves(self):
+        return self.filtered(
+            lambda m: m.company_id.fifo_per_location
+            and m.company_id.fifo_location_negative_compensation
+            and m.is_in
+            and m.product_id.cost_method in ("fifo", "average")
+            and not m.product_id.lot_valuated
+        )
+
+    def _l10n_ro_get_avg_neg_deficits(self):
+        """Quantity each outgoing move of an average cost product takes over
+        the stock on hand at its source location, by move id.
+
+        Has to be called before the moves are done, while the stock on hand
+        still includes the goods they take out. The moves validated together
+        consume the same stock one after the other, in the order in which core
+        computes the average cost: they all get the same date, so by id."""
+        deficits = {}
+        available = {}
+        for move in self.sorted("id"):
+            if (
+                move.state in ("done", "cancel")
+                or not move.company_id.fifo_per_location
+                or not move.company_id.fifo_location_negative_compensation
+                or move.product_id.cost_method != "average"
+                or move.product_id.lot_valuated
+                or not move._is_out()
+            ):
+                continue
+            # Not `_get_valued_qty`: on a transfer it is the demand, which the
+            # quantity really moved can be less than.
+            quantity = sum(move._get_out_move_lines().mapped("quantity_product_uom"))
+            key = (move.company_id, move.product_id, move.location_id)
+            if key not in available:
+                available[key] = (
+                    move.product_id.with_company(move.company_id)
+                    .with_context(location=move.location_id.id)
+                    .qty_available
+                )
+            deficit = quantity - max(0, available[key])
+            available[key] -= quantity
+            if move.product_id.uom_id.compare(deficit, 0) > 0:
+                deficits[move.id] = deficit
+        return deficits
 
     def _set_value(self, recompute_date=None, skip_check=False):
         ro_fifo_out_moves = self.filtered(
@@ -220,48 +422,29 @@ class StockMove(models.Model):
         # AVG: mark outgoing moves that consumed more than the on-hand qty
         # at the source location, so they get compensated on the next IN.
         # For FIFO this is handled by the explicit split into FIFO layers.
-        avg_out_moves = self.filtered(
-            lambda m: m.company_id.fifo_per_location
-            and m.company_id.fifo_location_negative_compensation
-            and m._is_out()
-            and m.product_id.cost_method == "average"
-            and not m.product_id.lot_valuated
-            and not m.fifo_neg_pending_qty
-        )
-        for move in avg_out_moves:
-            product_at_loc = move.product_id.with_company(move.company_id).with_context(
-                location=move.location_id.id
-            )
-            qty_avail_before = product_at_loc.qty_available
+        # The deficit is the one found before the validation: an internal
+        # transfer is valued several times (before the validation, as outgoing,
+        # as incoming), and any done move can be valued again later, when the
+        # on-hand qty no longer tells what the move had found in the location.
+        deficits = self.env.context.get("l10n_ro_avg_neg_deficits") or {}
+        for move in self:
+            deficit = deficits.get(move.id)
+            if not deficit or move.state != "done" or move.fifo_neg_pending_qty:
+                continue
             valued_qty = move._get_valued_qty()
             if not valued_qty:
                 continue
-            # Deficit = how much of this OUT exceeded the on-hand stock at
-            # the source. 20.0 values the outgoing moves once they are done,
-            # when qty_available already includes this OUT's effect: add it
-            # back to get the stock before the move.
-            if move.state == "done":
-                qty_avail_before += valued_qty
-            deficit = valued_qty - max(0, qty_avail_before)
-            if move.product_id.uom_id.compare(deficit, 0) <= 0:
-                continue
-            unit_price = abs(move.value) / valued_qty if valued_qty else 0
             move.write(
                 {
                     "fifo_neg_pending_qty": deficit,
-                    "fifo_neg_origin_value": unit_price * deficit,
+                    "fifo_neg_origin_value": abs(move.value) / valued_qty * deficit,
                 }
             )
         # Negative stock compensation on incoming moves (FIFO and AVG).
-        ins = self.filtered(
-            lambda m: m.company_id.fifo_per_location
-            and m.company_id.fifo_location_negative_compensation
-            and m.is_in
-            and m.product_id.cost_method in ("fifo", "average")
-            and not m.product_id.lot_valuated
-        )
-        for move in ins:
-            move._fifo_neg_apply_compensation()
+        # During the validation it waits for `_create_account_move`.
+        if not self.env.context.get("l10n_ro_fifo_defer_compensation"):
+            for move in self._l10n_ro_filter_compensating_moves():
+                move._fifo_neg_apply_compensation()
         return res
 
     def _get_value_from_origin_move(
@@ -456,10 +639,16 @@ class StockMove(models.Model):
 
         Idempotent: if this incoming move has already generated compensation
         entries (e.g. _set_value is re-called when the invoice is posted),
-        we return immediately to avoid doubling the effect."""
+        we return immediately to avoid doubling the effect.
+
+        The outgoing moves validated together with this one
+        (``l10n_ro_unposted_move_ids`` in the context) have no entry yet: only
+        their value is corrected, and their own entry is created from it."""
         self.ensure_one()
-        if self.sudo().fifo_neg_compensation_move_ids:
+        if self.sudo().fifo_neg_compensation_move_ids or self.fifo_neg_compensated_qty:
             return
+        unposted_ids = set(self.env.context.get("l10n_ro_unposted_move_ids", ()))
+        revalued_ids = set(self.env.context.get("l10n_ro_avg_revalued_ids", ()))
         location = self.location_dest_id
         if not location._should_be_valued():
             return
@@ -488,6 +677,7 @@ class StockMove(models.Model):
             consume_qty = min(out_move.fifo_neg_pending_qty, remaining_in_qty)
             if not consume_qty:
                 continue
+            unposted = out_move.id in unposted_ids and not out_move.account_move_id
             unit_origin = (
                 out_move.fifo_neg_origin_value / out_move.fifo_neg_pending_qty
                 if out_move.fifo_neg_pending_qty
@@ -496,6 +686,19 @@ class StockMove(models.Model):
             old_value_for_qty = unit_origin * consume_qty
             new_value_for_qty = in_price * consume_qty
             delta = new_value_for_qty - old_value_for_qty
+            if (
+                unposted
+                and out_move.is_in
+                and out_move.product_id.cost_method == "average"
+            ):
+                # `_l10n_ro_revalue_avg_transfer` values it afterwards, at a
+                # cost that already includes this move.
+                delta = 0
+            elif out_move.id in revalued_ids and (
+                self.is_out or (self.date, self.id) < (out_move.date, out_move.id)
+            ):
+                # Already at the average cost that includes these goods
+                delta = 0
             # 20.0: the value of an outgoing move is negative, but a move both
             # incoming and outgoing (internal transfer) is valued as incoming,
             # positive (see `_get_l10n_ro_value`).
@@ -509,9 +712,12 @@ class StockMove(models.Model):
                 }
             )
             remaining_in_qty -= consume_qty
+            if unposted:
+                continue
             if self.company_id.currency_id.is_zero(delta):
                 continue
             line_vals += self._fifo_neg_build_adjust_lines(out_move, delta, consume_qty)
+        self.fifo_neg_compensated_qty = valued_qty - remaining_in_qty
         if not line_vals:
             return
         journal = self.company_id.account_stock_journal_id

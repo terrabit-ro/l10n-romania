@@ -417,7 +417,13 @@ class StockMove(models.Model):
             ("product_id", "=", self.product_id.id),
             ("state", "=", "done"),
             ("company_id", "=", self.company_id.id),
-            ("id", "!=", self.id),
+            # The transfers valued together with this one are left out too, as
+            # long as they do not have their final value.
+            (
+                "id",
+                "not in",
+                [self.id, *self.env.context.get("l10n_ro_transfers_to_value", ())],
+            ),
         ]
         move_obj = self.env["stock.move"].sudo()
         value = quantity = 0.0
@@ -425,14 +431,16 @@ class StockMove(models.Model):
         # value; a move inside the warehouse appears on both sides and cancels
         # out, as it should.
         for sign, location_field in ((1, "location_dest_id"), (-1, "location_id")):
-            groups = move_obj._read_group(
+            for is_in, group_value, group_quantity in move_obj._read_group(
                 domain + [(location_field, "in", locations.ids)],
+                groupby=["is_in"],
                 aggregates=["value:sum", "product_qty:sum"],
-            )
-            # _read_group returns an empty list when nothing matches.
-            group_value, group_quantity = groups[0] if groups else (0.0, 0.0)
-            value += sign * (group_value or 0.0)
-            quantity += sign * (group_quantity or 0.0)
+            ):
+                # 20.0: the value of an outgoing move is already negative, but
+                # an internal transfer (also incoming) has a positive one.
+                value_sign = 1 if sign < 0 and not is_in else sign
+                value += value_sign * (group_value or 0.0)
+                quantity += sign * (group_quantity or 0.0)
         if quantity <= 0 or self.product_id.uom_id.is_zero(quantity):
             return None
         unit_cost = value / quantity

@@ -1,6 +1,7 @@
 # Copyright (C) 2026 Terrabit
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl.html).
 
+from odoo import Command
 from odoo.tests import tagged
 
 from .common import TestROStockCommon
@@ -65,3 +66,123 @@ class TestROStockFifoProductValue(TestROStockCommon):
         product = self.product_fifo
         product.invalidate_recordset(["total_value"])
         self.assertAlmostEqual(product.total_value, 100.0)
+
+    def _receive_in_sublocation_under_parent_header(self, qty):
+        """Goods received in a sublocation while the header of the move still
+        points to the parent location, as on moves done before the header was
+        aligned with its lines."""
+        self.product_fifo.standard_price = 10
+        sublocation = self.env["stock.location"].create(
+            {
+                "name": "Shelf",
+                "location_id": self.location1.id,
+                "usage": "internal",
+            }
+        )
+        move = self.env["stock.move"].create(
+            {
+                "company_id": self.env.company.id,
+                "location_id": self.env.ref("stock.stock_location_suppliers").id,
+                "location_dest_id": self.location1.id,
+                "product_id": self.product_fifo.id,
+                "uom_id": self.product_fifo.uom_id.id,
+                "product_uom_qty": qty,
+                "price_unit": 10,
+            }
+        )
+        move._action_confirm()
+        move._action_assign()
+        move._set_quantity_done(qty)
+        move.move_line_ids.write({"location_dest_id": sublocation.id})
+        move.picked = True
+        move._action_done()
+        move.location_dest_id = self.location1
+        return move, sublocation
+
+    def test_product_value_stock_in_sublocation_of_move_header(self):
+        move, sublocation = self._receive_in_sublocation_under_parent_header(10)
+        self.assertEqual(move.location_dest_id, self.location1)
+        self.assertEqual(move.move_line_ids.location_dest_id, sublocation)
+        self.assertGreater(move.value, 0)
+        product = self.product_fifo
+        product.invalidate_recordset(["total_value", "avg_cost"])
+        self.assertAlmostEqual(product.total_value, move.value)
+
+    def test_remaining_qty_stock_in_sublocation_of_move_header(self):
+        move, _sublocation = self._receive_in_sublocation_under_parent_header(10)
+        move.invalidate_recordset(["remaining_qty", "remaining_value"])
+        self.assertAlmostEqual(move.remaining_qty, 10)
+        self.assertAlmostEqual(move.remaining_value, move.value)
+
+    def _receive_in_two_sublocations(self, shelves, quantities, price):
+        """One move, with the header on the parent location and a line in each
+        sublocation."""
+        move = self.env["stock.move"].create(
+            {
+                "company_id": self.env.company.id,
+                "location_id": self.env.ref("stock.stock_location_suppliers").id,
+                "location_dest_id": self.location1.id,
+                "product_id": self.product_fifo.id,
+                "uom_id": self.product_fifo.uom_id.id,
+                "product_uom_qty": sum(quantities),
+                "price_unit": price,
+            }
+        )
+        move._action_confirm()
+        move.move_line_ids.unlink()
+        move.move_line_ids = [
+            Command.create(
+                {
+                    "product_id": self.product_fifo.id,
+                    "uom_id": self.product_fifo.uom_id.id,
+                    "location_id": move.location_id.id,
+                    "location_dest_id": shelf.id,
+                    "quantity": quantity,
+                }
+            )
+            for shelf, quantity in zip(shelves, quantities, strict=True)
+        ]
+        move.picked = True
+        move._action_done()
+        move.value_manual = sum(quantities) * price
+        return move
+
+    def test_move_split_over_sublocations(self):
+        """Each sublocation holds only its own part of the move, not the whole
+        quantity of the move."""
+        shelves = self.env["stock.location"].create(
+            [
+                {
+                    "name": name,
+                    "location_id": self.location1.id,
+                    "usage": "internal",
+                }
+                for name in ("Shelf A", "Shelf B")
+            ]
+        )
+        first = self._receive_in_two_sublocations(shelves, (4, 6), 10)
+        second = self._receive_in_two_sublocations(shelves, (5, 5), 20)
+        self.assertEqual(first.location_dest_id, self.location1)
+        self.assertAlmostEqual(first.value, 100.0)
+        self.assertAlmostEqual(second.value, 200.0)
+
+        product = self.product_fifo
+        product.invalidate_recordset(["total_value", "avg_cost"])
+        self.assertAlmostEqual(product.total_value, 300.0)
+        (first | second).invalidate_recordset(["remaining_qty", "remaining_value"])
+        self.assertAlmostEqual(first.remaining_qty, 10.0)
+        self.assertAlmostEqual(second.remaining_qty, 10.0)
+
+        # Shelf A holds 4 @ 10 and 5 @ 20
+        delivery = self._deliver(shelves[0], 6)
+        deliveries = self.env["stock.move"].search(
+            [
+                ("product_id", "=", product.id),
+                ("location_id", "=", shelves[0].id),
+                ("state", "=", "done"),
+            ]
+        )
+        self.assertIn(delivery, deliveries)
+        self.assertAlmostEqual(sum(deliveries.mapped("value")), -80.0)
+        product.invalidate_recordset(["total_value", "avg_cost"])
+        self.assertAlmostEqual(product.total_value, 220.0)
