@@ -2,6 +2,7 @@
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl.html).
 
 import logging
+from collections import defaultdict
 
 from odoo import Command, api, fields, models
 from odoo.exceptions import UserError
@@ -161,8 +162,11 @@ class StockMove(models.Model):
 
     def _action_done(self, cancel_backorder=False):
         env = self.env
+        # A move that is not picked is not validated: splitting it would take
+        # layers from the others and ship the part split off.
         ro_fifo_moves_out = self.filtered(
-            lambda m: m._is_out()
+            lambda m: m.picked
+            and m._is_out()
             and m.product_id.cost_method == "fifo"
             and m.company_id.fifo_per_location
             and not m.product_id.lot_valuated
@@ -364,8 +368,6 @@ class StockMove(models.Model):
                 or not move._is_out()
             ):
                 continue
-            # Not `_get_valued_qty`: on a transfer it is the demand, which the
-            # quantity really moved can be less than.
             quantity = sum(move._get_out_move_lines().mapped("quantity_product_uom"))
             key = (move.company_id, move.product_id, move.location_id)
             if key not in available:
@@ -509,13 +511,30 @@ class StockMove(models.Model):
         # regardless of what was actually picked.
         self.invalidate_recordset(["product_uom_qty", "quantity", "product_qty"])
         fifo_split_vals_list = []
+        # The stock and the layers do not change until the moves are done: what
+        # the moves before took from the same location has to be skipped.
+        consumed = defaultdict(float)
         for move in self:
             quantity_to_ship = move.uom_id._compute_quantity(
                 move.quantity, move.product_id.uom_id, round=False
             )
+            key = (move.company_id, move.product_id, move.location_id)
+            # The goods of another owner are not in the layers: they neither
+            # take from them nor come after the own goods.
+            own_qty = sum(
+                move.move_line_ids.filtered(
+                    lambda line: line.picked
+                    and not line._should_exclude_for_valuation()
+                ).mapped("quantity_product_uom")
+            )
+            skip_qty = consumed[key] if own_qty else 0.0
             fifo_list = move.product_id.with_context(
                 location=move.location_id.ids
-            )._run_fifo_layers(quantity_to_ship, location=move.location_id)
+            )._run_fifo_layers(skip_qty + quantity_to_ship, location=move.location_id)
+            fifo_list = self._l10n_ro_skip_fifo_quantity(
+                move.product_id, fifo_list, skip_qty
+            )
+            consumed[key] += own_qty
             quantity = quantity_to_ship
             vals_before = len(fifo_split_vals_list)
             while quantity >= move.quantity and fifo_list:
@@ -550,6 +569,28 @@ class StockMove(models.Model):
             fifo_splitted_moves.write({"state": "assigned"})
             return fifo_splitted_moves
         return self.env["stock.move"]
+
+    @api.model
+    def _l10n_ro_skip_fifo_quantity(self, product, fifo_list, quantity):
+        """Slices of ``fifo_list`` left after ``quantity`` is taken from its
+        beginning; the slice it ends in is kept in part."""
+        result = []
+        for fifo_item in fifo_list:
+            item_qty = fifo_item["quantity"]
+            if product.uom_id.compare(quantity, 0) <= 0:
+                result.append(fifo_item)
+                continue
+            left_qty = item_qty - quantity
+            quantity -= item_qty
+            if product.uom_id.compare(left_qty, 0) > 0:
+                result.append(
+                    dict(
+                        fifo_item,
+                        quantity=left_qty,
+                        value=fifo_item["value"] * left_qty / item_qty,
+                    )
+                )
+        return result
 
     @api.model
     def _l10n_ro_update_fifo_move(self, fifo_item, move):

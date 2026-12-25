@@ -1,3 +1,54 @@
+## 20.0.1.15.5
+
+- Fix the FIFO cost of moves of the same product validated together from the same
+  location: each of them was valued from the first layer. With 4 @ 10 and 5 @ 20
+  in stock, two deliveries of 4 posted 80 instead of 120. What they took together
+  over the stock was not marked as negative stock and never compensated.
+- Fix the internal transfers whose quantity moved is not the demand of the move:
+  - for average cost products the demand was valued: a transfer without demand
+    had no value and no entry, a larger one was undervalued, and one done in part
+    without a backorder was overvalued;
+  - for FIFO products the value was correct, but the layer in the destination had
+    the demand as quantity, so a later delivery from there could get a wrong cost
+    or be marked as negative stock.
+- The cost of the source warehouse, used for the transfers of average cost
+  products, and the quantity on the stock entries are also based on the quantity
+  moved. After a reception larger than its demand the cost was too high.
+
+Moves already done and the entries already posted are not changed. Check after
+the update:
+
+- Deliveries and consumptions of the same FIFO product validated together before
+  the update: compare the current stock value with the stock account and correct
+  the difference manually.
+- Transfers of the same FIFO product validated together before the update: correct
+  the value of the transfer itself (Adjust Valuation) and post the difference
+  between the two stock accounts, not on the expense account. When both locations
+  have the same stock account no entry is needed.
+- Done internal transfers of average cost products with a quantity different from
+  the demand. Correct them before the next reception or transfer of the product, in
+  any warehouse: their old value, now divided by the real quantity, changes the
+  cost of the source and of the destination warehouse and the average cost of the
+  company. After 10 @ 40 and an old transfer of 5 valued 120, the source warehouse
+  holds 280 for 5, so the next transfer goes out at 56 each, and the average cost
+  becomes 34.67 at the next valuation. Correct the value of the move itself (Adjust
+  Valuation) and post the difference between the two stock accounts manually: the
+  journal entry alone does not change the cost, and the value does not change the
+  entry.
+- Outgoing moves (deliveries, consumptions, transfers, returns) of FIFO products
+  from the destination of such transfers, with a negative stock pending quantity
+  larger than the real shortage. Before the next reception, reduce the pending
+  quantity to the real shortage and the initial value in proportion, both to zero
+  only if all the goods were on hand. Otherwise the reception posts a compensation
+  entry for goods that were not missing. After an old transfer of 5 @ 40 with a
+  demand of 3, a delivery of 7 was marked with 4 missing instead of 2: change 4 to
+  2 and 160 to 80. The two fields are read-only in the form: use a server action or
+  a script. Check the value of these moves as well. The FIFO stock value of the
+  destination can also change without a journal entry.
+
+For the errors of a closed financial year, ask the accountant for the account and
+the period of the correction.
+
 ## 20.0.1.15.4
 
 - Fix the value of a product (`total_value`) and the remaining quantity of its
