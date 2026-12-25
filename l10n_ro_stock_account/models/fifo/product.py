@@ -96,6 +96,12 @@ class ProductProduct(models.Model):
             if not moves:
                 continue
             qty_by_move = {m: m.quantity for m in moves[1:]}
+            if location:
+                for move in moves[1:]:
+                    if move.move_line_ids.location_dest_id != location:
+                        qty_by_move[move] = move._l10n_ro_get_location_valued_qty(
+                            location
+                        )
             qty_by_move[moves[0]] = remaining_qty
             moves_qty_by_product[product] = qty_by_move
         return moves_qty_by_product
@@ -202,6 +208,19 @@ class ProductProduct(models.Model):
             if at_date:
                 move_values = move._get_value_data(at_date=at_date)
                 move_values["move_id"] = move.id
+            if location and move.move_line_ids.location_dest_id != location:
+                # Only a part of the move is in this location: take it at the
+                # unit value of the whole move.
+                if at_date:
+                    location_qty = move._l10n_ro_get_location_valued_qty(location)
+                    move_qty, move_value = move_values["quantity"], move_values["value"]
+                else:
+                    location_qty = remaining_moves[move]
+                    move_qty, move_value = move._get_valued_qty(), move.value
+                move_values["quantity"] = location_qty
+                move_values["value"] = (
+                    move_value * location_qty / move_qty if move_qty else 0
+                )
             rem_qty = move_values["quantity"]
             move_value = move_values["value"]
             # A move in the stack can have nothing left to consume: an incoming
@@ -307,14 +326,10 @@ class ProductProduct(models.Model):
         if at_date:
             moves_domain &= Domain([("date", "<=", at_date)])
         if location:
-            # Match the location of the lines too, not only the one of the move
-            # header, so a move whose header points to a parent location still
-            # feeds the stack of the sublocation holding its goods.
-            moves_domain &= Domain.OR(
-                [
-                    Domain([("location_dest_id", "=", location.id)]),
-                    Domain([("move_line_ids.location_dest_id", "=", location.id)]),
-                ]
+            # By the location of the lines, not the one of the move header, which
+            # can be a parent of the locations holding the goods.
+            moves_domain &= Domain(
+                [("move_line_ids.location_dest_id", "=", location.id)]
             )
         if external_location:
             moves_domain &= Domain([("is_out", "=", True)])
@@ -349,7 +364,11 @@ class ProductProduct(models.Model):
         while self.uom_id.compare(fifo_stack_size, 0) > 0 and idx < len(moves_in):
             move = moves_in[idx]
             idx += 1
-            in_qty = move._get_valued_qty()
+            in_qty = (
+                move._l10n_ro_get_location_valued_qty(location)
+                if location
+                else move._get_valued_qty()
+            )
             # Moves that value nothing (all lines excluded from valuation,
             # quantity corrected to 0 after validation) must not enter the
             # stack: they would be reported with a remaining quantity of zero.
