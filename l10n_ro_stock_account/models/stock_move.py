@@ -401,17 +401,22 @@ class StockMove(models.Model):
             ("id", "!=", self.id),
         ]
         move_obj = self.env["stock.move"].sudo()
+        move_line_obj = self.env["stock.move.line"].sudo()
         value = quantity = 0.0
         # Moves landing in the warehouse add value, moves leaving it remove
         # value; a move inside the warehouse appears on both sides and cancels
         # out, as it should.
         for sign, location_field in ((1, "location_dest_id"), (-1, "location_id")):
-            groups = move_obj._read_group(
-                domain + [(location_field, "in", locations.ids)],
-                aggregates=["value:sum", "product_qty:sum"],
+            side_domain = domain + [(location_field, "in", locations.ids)]
+            [(group_value,)] = move_obj._read_group(
+                side_domain, aggregates=["value:sum"]
             )
-            # _read_group returns an empty list when nothing matches.
-            group_value, group_quantity = groups[0] if groups else (0.0, 0.0)
+            # The quantity moved, which can differ from the demand of the move
+            # (`product_qty`).
+            [(group_quantity,)] = move_line_obj._read_group(
+                [("move_id", "in", move_obj._search(side_domain))],
+                aggregates=["quantity_product_uom:sum"],
+            )
             value += sign * (group_value or 0.0)
             quantity += sign * (group_quantity or 0.0)
         if quantity <= 0 or self.product_id.uom_id.is_zero(quantity):
@@ -465,7 +470,11 @@ class StockMove(models.Model):
     def _get_valued_qty(self, lot=None):
         self.ensure_one()
         if self.is_l10n_ro_record and self.l10n_ro_move_type == "internal_transfer":
-            return self.product_qty
+            # What was really moved, not the demand of the move.
+            lines = self.move_line_ids
+            if lot:
+                lines = lines.filtered(lambda line: line.lot_id == lot)
+            return sum(lines.mapped("quantity_product_uom"))
         return super()._get_valued_qty(lot=lot)
 
     def _should_create_account_move(self):
@@ -712,6 +721,9 @@ class StockMove(models.Model):
             "expense"
         ) == accounts.get("stock_valuation"):
             return res
+        moved_qty = self.product_uom._compute_quantity(
+            self.quantity, self.product_id.uom_id, rounding_method="HALF-UP"
+        )
         for from_key, to_key, price_type, sign in account_list:
             debit_acc = accounts.get(from_key, acc_obj)
             credit_acc = accounts.get(to_key, acc_obj)
@@ -744,7 +756,7 @@ class StockMove(models.Model):
                 "account_id": debit_acc.id,
                 "name": self.reference,
                 "product_id": self.product_id.id,
-                "quantity": self.product_qty,
+                "quantity": moved_qty,
                 "debit": value,
                 "credit": 0,
                 "is_storno": value < 0,
@@ -753,7 +765,7 @@ class StockMove(models.Model):
                 "account_id": credit_acc.id,
                 "name": self.reference,
                 "product_id": self.product_id.id,
-                "quantity": self.product_qty,
+                "quantity": moved_qty,
                 "debit": 0,
                 "credit": value,
                 "is_storno": value < 0,
