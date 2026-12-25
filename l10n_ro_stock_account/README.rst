@@ -200,6 +200,33 @@ Performance notes
 Changelog
 =========
 
+19.0.1.18.8
+-----------
+
+- Fix the cost of the deliveries of average cost products validated
+  together with a reception, when they take more than the stock on hand.
+  The average cost at the end of the validation was used, not the one at
+  the delivery, so the stock account did not keep the value of the
+  remaining stock:
+
+  - a delivery created before the reception: 3 on hand at 40, 6
+    delivered and 6 received at 100 cost 600 instead of 420;
+  - two deliveries, only one of them over the stock on hand: the other
+    one kept the cost before the reception;
+  - a delivery between two receptions: the second one changed its whole
+    cost.
+
+  The average cost now follows the order in which Odoo computes it, by
+  date and creation. A reception created after the delivery corrects
+  only the missing pieces.
+
+Moves already done and the entries already posted are not changed. For
+the products received and delivered in the same validation, compare the
+stock account with the stock report and correct the difference manually.
+
+A single delivery covered by the stock on hand still keeps the cost
+before the reception validated with it.
+
 19.0.1.18.7
 -----------
 
