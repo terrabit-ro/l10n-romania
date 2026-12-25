@@ -1,6 +1,8 @@
 # Copyright (C) 2026 Terrabit
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl.html).
 
+from itertools import permutations
+
 from odoo.tests import tagged
 
 from .common import TestROStockCommon
@@ -407,3 +409,25 @@ class TestBatchNegativeCompensation(TestROStockCommon):
         self.assertAlmostEqual(-delivery.value, 420.0)
         self.assertAlmostEqual(transfer.value, 420.0)
         self.assertAlmostEqual(self._source_balance(product), -840.0)
+
+    def test_average_reception_between_two_deliveries(self):
+        """6 on hand at 40; created in this order: a delivery of 6, a reception
+        of 6 at 100, a delivery of 6. The first one takes the stock on hand,
+        the second one the reception, whatever the order of the validation."""
+        for order in permutations(range(3)):
+            with self.subTest(order=order):
+                product = self.product_avg.copy()
+                self._prepare(
+                    product, self.suppliers, self.location1, 6.0, 40.0
+                )._action_done()
+                first = self._prepare(product, self.location1, self.customers, 6.0)
+                reception = self._prepare(
+                    product, self.suppliers, self.location1, 6.0, 100.0
+                )
+                second = self._prepare(product, self.location1, self.customers, 6.0)
+                moves = (first, reception, second)
+                self.env["stock.move"].concat(*(moves[i] for i in order))._action_done()
+                self.assertAlmostEqual(-first.value, 240.0)
+                self.assertAlmostEqual(-second.value, 600.0)
+                self.assertAlmostEqual(self._expense(product), 840.0)
+                self._check_stock_account(product, 840.0)

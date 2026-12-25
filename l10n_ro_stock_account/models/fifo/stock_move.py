@@ -350,10 +350,11 @@ class StockMove(models.Model):
 
         Has to be called before the moves are done, while the stock on hand
         still includes the goods they take out. The moves validated together
-        consume the same stock one after the other."""
+        consume the same stock one after the other, in the order in which core
+        computes the average cost: they all get the same date, so by id."""
         deficits = {}
         available = {}
-        for move in self:
+        for move in self.sorted("id"):
             if (
                 move.state in ("done", "cancel")
                 or not move.company_id.fifo_per_location
