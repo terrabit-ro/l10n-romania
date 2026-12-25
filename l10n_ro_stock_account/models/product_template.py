@@ -38,6 +38,13 @@ class ProductTemplate(models.Model):
             return accounts
         src_location = stock_move.location_id
         dest_location = stock_move.location_dest_id
+        is_internal_transfer = stock_move.l10n_ro_move_type == "internal_transfer"
+        if is_internal_transfer:
+            # The counterpart of an internal transfer is a stock account, never
+            # the expense one, whether or not the category changes accounts per
+            # location. With the same account on both sides no entry is posted
+            # (see stock.move._get_l10n_ro_move_line_vals_list).
+            accounts["expense"] = accounts["stock_valuation"]
         if self.categ_id.l10n_ro_stock_account_change:
             if src_location.usage == "internal":
                 inc_acc = src_location.l10n_ro_property_account_income_location_id
@@ -48,20 +55,14 @@ class ProductTemplate(models.Model):
                 exp_acc = dest_location.l10n_ro_property_account_expense_location_id
                 stock_acc = dest_location.l10n_ro_property_stock_valuation_account_id
 
-            if stock_move.l10n_ro_move_type == "internal_transfer":
-                if dest_location.l10n_ro_property_stock_valuation_account_id:
-                    accounts["expense"] = (
-                        dest_location.l10n_ro_property_stock_valuation_account_id
-                    )
-                else:
-                    accounts["expense"] = accounts["stock_valuation"]
-
             if inc_acc:
                 accounts["income"] = inc_acc
-            # The counterpart of an internal transfer stays the stock account
-            # of the destination location set above, not the expense account
-            # of the source location.
-            if exp_acc and stock_move.l10n_ro_move_type != "internal_transfer":
+            if is_internal_transfer:
+                # Not the expense account of the source location. The account of
+                # the destination is used only when the category allows it, like
+                # for the later moves out of that location.
+                exp_acc = dest_location.l10n_ro_property_stock_valuation_account_id
+            if exp_acc:
                 accounts["expense"] = exp_acc
             if stock_acc:
                 accounts["stock_valuation"] = stock_acc
