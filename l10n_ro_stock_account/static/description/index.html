@@ -564,6 +564,54 @@ Inventory Valuation reports drop from O(N) queries to O(distinct
 </div>
 </div>
 <div class="section" id="section-1">
+<h2>20.0.1.16.0</h2>
+<ul class="simple">
+<li>Fix internal transfers posting on the expense account when the product
+category does not change accounts per location
+(<tt class="docutils literal">l10n_ro_stock_account_change</tt> unset). The counterpart of an
+internal transfer was switched to a stock account only for categories
+with that flag, so on the others it stayed 607: each valued transfer
+posted Dr 482 / Cr 371 and Dr 607 / Cr 482, net Dr 607 / Cr 371, and
+the stock account drifted away from the stock valuation. The goods now
+stay on the stock account of the category and the transfer posts
+nothing. The stock accounts of the locations are ignored for such a
+category, as in its receptions and deliveries.</li>
+<li>Set the company stock transfer account (482) on the databases where it
+is missing. In 18.0 a transfer through a transit location without that
+account fell back on the valuation account of the transit location;
+since 19.0 the account is read only from the company, so validating
+such a transfer failed with a missing debit account. The end-migration
+fills it on every Romanian company that has none, from the transit
+location account when it is a 482 one, else 482. A transit location
+with another account is written in the log: goods in transit during
+the update entered that account and leave from 482. It is for the
+databases that skipped 19.0.1.14.0, or are on 20.0 already; an account
+already set is not changed.</li>
+</ul>
+<p>Entries already posted are not changed. Check after the update, for the
+categories without <tt class="docutils literal">l10n_ro_stock_account_change</tt>:</p>
+<ul class="simple">
+<li>The internal transfers with an entry on 607. The value was taken out
+of the stock account at the transfer and, when the goods were sold,
+once more at the delivery, so the correction is needed for the sold
+goods too: Dr 371 / Cr 607 in the current year, normally Dr 371 / Cr
+1174 for a closed one. Do not correct again a difference already
+settled at an inventory. Ask the accountant for the account and the
+period of the correction.</li>
+<li>The databases coming from 19.0.1.15.0 or later, where a transfer to a
+location with its own stock account posted Dr 371.location / Cr 371
+although the deliveries from there use the account of the category.
+That balance does not close by itself: move it back with Dr 371 / Cr
+371.location. When the location must have its own account, set
+<tt class="docutils literal">l10n_ro_stock_account_change</tt> on the category and move the balance
+of the goods in stock.</li>
+</ul>
+<p><strong>Known limitation:</strong> a direct transfer between two warehouses uses only
+the fiscal position of the source warehouse. When the fiscal position of
+a warehouse changes the stock account, transfer the goods through a
+transit location.</p>
+</div>
+<div class="section" id="section-2">
 <h2>20.0.1.15.5</h2>
 <ul class="simple">
 <li>Fix the FIFO cost of moves of the same product validated together from
@@ -624,7 +672,7 @@ entry.</li>
 <p>For the errors of a closed financial year, ask the accountant for the
 account and the period of the correction.</p>
 </div>
-<div class="section" id="section-2">
+<div class="section" id="section-3">
 <h2>20.0.1.15.4</h2>
 <ul>
 <li><p class="first">Fix the value of a product (<tt class="docutils literal">total_value</tt>) and the remaining
@@ -691,7 +739,7 @@ databases already left in that state.</p>
 </li>
 </ul>
 </div>
-<div class="section" id="section-3">
+<div class="section" id="section-4">
 <h2>20.0.1.15.3</h2>
 <ul class="simple">
 <li>Fix the stock account kept on a delivery, consumption, inventory loss
@@ -720,7 +768,7 @@ stays right. Correct the history separately, per database, after
 validation.</li>
 </ul>
 </div>
-<div class="section" id="section-4">
+<div class="section" id="section-5">
 <h2>20.0.1.15.2</h2>
 <ul class="simple">
 <li>Fill the value of a dropship move only while the move is validated,
@@ -731,7 +779,7 @@ other caller of <tt class="docutils literal">_set_value</tt> from filling a hist
 without a journal entry.</li>
 </ul>
 </div>
-<div class="section" id="section-5">
+<div class="section" id="section-6">
 <h2>20.0.1.15.1</h2>
 <ul class="simple">
 <li>Fix the stock entries of Romanian moves being booked a second time
@@ -745,7 +793,7 @@ the move is done and are not rewritten afterwards, as up to this core
 change.</li>
 </ul>
 </div>
-<div class="section" id="section-6">
+<div class="section" id="section-7">
 <h2>20.0.1.15.0</h2>
 <ul class="simple">
 <li>Fix an outgoing FIFO move consuming a layer worth zero (goods received
@@ -791,7 +839,7 @@ compensated by 80 went down to 240 instead of up to 400, while its
 entry was right. The difference now follows the sign of the move.</li>
 </ul>
 </div>
-<div class="section" id="section-7">
+<div class="section" id="section-8">
 <h2>20.0.1.14.0</h2>
 <ul class="simple">
 <li>Fix internal transfers posting on the expense account when the product
@@ -805,7 +853,7 @@ now always the stock account of the destination location. Entries
 already posted are not changed.</li>
 </ul>
 </div>
-<div class="section" id="section-8">
+<div class="section" id="section-9">
 <h2>20.0.1.13.0</h2>
 <ul class="simple">
 <li>Fix a transfer that mixes FIFO products with products costed otherwise
@@ -828,7 +876,7 @@ cashier. The split is now computed first and the whole transfer, split
 moves included, goes through a single <tt class="docutils literal"><span class="pre">super()._action_done()</span></tt>.</li>
 </ul>
 </div>
-<div class="section" id="section-9">
+<div class="section" id="section-10">
 <h2>19.0.1.8.0</h2>
 <ul class="simple">
 <li>Fix dropship moves retroactively repricing unrelated real stock of the
@@ -854,7 +902,7 @@ stock strictly from its own <tt class="docutils literal">total_value</tt>/<tt cl
 of which a dropship move ever touches.</li>
 </ul>
 </div>
-<div class="section" id="section-10">
+<div class="section" id="section-11">
 <h2>19.0.1.7.0</h2>
 <ul class="simple">
 <li>Fix missing stock valuation entries for dropshipped stock moves. A
@@ -885,7 +933,7 @@ deliberate regularisation entry if the accumulated balance is to be
 cleared.</li>
 </ul>
 </div>
-<div class="section" id="section-11">
+<div class="section" id="section-12">
 <h2>19.0.1.5.0</h2>
 <ul class="simple">
 <li>Keep the standard valuation for an internal transfer whose source
@@ -898,7 +946,7 @@ of credited, so the transfer deepened its negative balance instead of
 relieving it.</li>
 </ul>
 </div>
-<div class="section" id="section-12">
+<div class="section" id="section-13">
 <h2>19.0.1.3.0</h2>
 <ul class="simple">
 <li>Value an internal transfer at the cost the source warehouse actually
@@ -928,7 +976,7 @@ different mechanism: on this series the valuation layer is gone and
 the value lives on the move.</li>
 </ul>
 </div>
-<div class="section" id="section-13">
+<div class="section" id="section-14">
 <h2>19.0.1.1.1</h2>
 <ul class="simple">
 <li>Fix silent over-delivery in <tt class="docutils literal">stock_move._split_for_fifo_assignment</tt>:
@@ -953,7 +1001,7 @@ instead of silently completing the transfer if the amount accounted
 for by the split still doesn’t match.</li>
 </ul>
 </div>
-<div class="section" id="section-14">
+<div class="section" id="section-15">
 <h2>19.0.1.0.0</h2>
 <ul class="simple">
 <li>Recognise the exchange rate difference on the 408 pivot (<em>Furnizori -
@@ -986,7 +1034,7 @@ difference, whose liability arises at the invoice date - is taken at
 the invoice rate.</li>
 </ul>
 </div>
-<div class="section" id="section-15">
+<div class="section" id="section-16">
 <h2>19.0.0.26.1</h2>
 <ul class="simple">
 <li>Expose the <tt class="docutils literal">stock.move.l10n_ro_move_type</tt> selection as the module
@@ -995,7 +1043,7 @@ duplicating the list. Up to 18.0 the same list was available as
 <tt class="docutils literal">VALUED_TYPE</tt> on <tt class="docutils literal">stock.valuation.layer</tt>. No functional change.</li>
 </ul>
 </div>
-<div class="section" id="section-16">
+<div class="section" id="section-17">
 <h2>19.0.0.25.1</h2>
 <ul class="simple">
 <li>Fix <tt class="docutils literal">IndexError: list index out of range</tt> in
@@ -1010,7 +1058,7 @@ the quantities are compared with the UoM rounding instead of raw
 floats.</li>
 </ul>
 </div>
-<div class="section" id="section-17">
+<div class="section" id="section-18">
 <h2>19.0.0.19.1</h2>
 <ul class="simple">
 <li>Fix

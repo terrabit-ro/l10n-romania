@@ -1,3 +1,45 @@
+## 20.0.1.16.0
+
+- Fix internal transfers posting on the expense account when the product
+  category does not change accounts per location
+  (`l10n_ro_stock_account_change` unset). The counterpart of an internal
+  transfer was switched to a stock account only for categories with that flag,
+  so on the others it stayed 607: each valued transfer posted Dr 482 / Cr 371 and
+  Dr 607 / Cr 482, net Dr 607 / Cr 371, and the stock account drifted away from
+  the stock valuation. The goods now stay on the stock account of the category
+  and the transfer posts nothing. The stock accounts of the locations are
+  ignored for such a category, as in its receptions and deliveries.
+- Set the company stock transfer account (482) on the databases where it is
+  missing. In 18.0 a transfer through a transit location without that account
+  fell back on the valuation account of the transit location; since 19.0 the
+  account is read only from the company, so validating such a transfer failed
+  with a missing debit account. The end-migration fills it on every Romanian
+  company that has none, from the transit location account when it is a 482
+  one, else 482. A transit location with another account is written in the log:
+  goods in transit during the update entered that account and leave from 482.
+  It is for the databases that skipped 19.0.1.14.0, or are on 20.0 already; an
+  account already set is not changed.
+
+Entries already posted are not changed. Check after the update, for the
+categories without `l10n_ro_stock_account_change`:
+
+- The internal transfers with an entry on 607. The value was taken out of the
+  stock account at the transfer and, when the goods were sold, once more at the
+  delivery, so the correction is needed for the sold goods too: Dr 371 / Cr 607
+  in the current year, normally Dr 371 / Cr 1174 for a closed one. Do not correct
+  again a difference already settled at an inventory. Ask the accountant for the
+  account and the period of the correction.
+- The databases coming from 19.0.1.15.0 or later, where a transfer to a location
+  with its own stock account posted Dr 371.location / Cr 371 although the
+  deliveries from there use the account of the category. That balance does not
+  close by itself: move it back with Dr 371 / Cr 371.location. When the location
+  must have its own account, set `l10n_ro_stock_account_change` on the category
+  and move the balance of the goods in stock.
+
+**Known limitation:** a direct transfer between two warehouses uses only the
+fiscal position of the source warehouse. When the fiscal position of a warehouse
+changes the stock account, transfer the goods through a transit location.
+
 ## 20.0.1.15.5
 
 - Fix the FIFO cost of moves of the same product validated together from the same
