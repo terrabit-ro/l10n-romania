@@ -43,10 +43,13 @@ class ResPartner(models.Model):
             if strdate != "":
                 return datetime.strptime(str(strdate), "%Y%m%d").strftime(DATE_FORMAT)
 
+        # A partner that lost its VAT registration keeps its CUI without the RO
+        # prefix, but its exit from VAT on payment must still be loaded. The
+        # digits of a foreign tax ID are not a CUI.
         vat_numbers = [
             p.l10n_ro_vat_number
             for p in self
-            if p.vat and p.vat.lower().startswith("ro") and p.vat[2:].isnumeric()
+            if p._split_vat(p.vat)[0] == "RO" and p.l10n_ro_vat_number.isdigit()
         ]
         if vat_numbers == []:
             return

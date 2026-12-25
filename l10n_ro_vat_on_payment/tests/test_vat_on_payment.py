@@ -221,6 +221,62 @@ class TestVATonpayment(AccountTestInvoicingCommon):
             self.partner_model.update_vat_payment_all()
             self.assertNotIn(self.fbr_partner, checked[0] if checked else [])
 
+    def test_vat_on_payment_removed_without_ro_prefix(self):
+        """A partner that left VAT on payment together with its VAT registration
+        has a CUI without the RO prefix; the ANAF removal must still clear the flag."""
+        partner = self.partner_model.create(
+            {
+                "name": "Former VAT payer",
+                "vat": "9454558",
+                "country_id": self.env.ref("base.ro").id,
+            }
+        )
+        partner.l10n_ro_vat_on_payment = True
+        partner.check_vat_on_payment()
+        self.assertEqual(len(partner.l10n_ro_anaf_history), 4)
+        self.assertFalse(partner.l10n_ro_vat_on_payment)
+        # Registered 2013-01-01 - 2016-11-01 and 2019-04-01 - 2020-05-01: the bill
+        # date decides, also for the bills dated before the removal.
+        for invoice_date, on_payment in (
+            (date(2016, 10, 31), True),
+            (date(2017, 6, 1), False),
+            (date(2020, 4, 15), True),
+            (date(2020, 5, 1), False),
+            (False, False),
+        ):
+            with self.subTest(invoice_date=invoice_date):
+                invoice = self.invoice_model.create(
+                    {
+                        "partner_id": partner.id,
+                        "move_type": "in_invoice",
+                        "invoice_date": invoice_date,
+                        "invoice_line_ids": self.invoice_line,
+                    }
+                )
+                self.assertEqual(
+                    invoice.fiscal_position_id == self.fptvainc, on_payment
+                )
+
+    def test_foreign_vat_is_not_a_cui(self):
+        """The digits of a foreign tax ID are not searched in the ANAF file."""
+        partner = self.partner_model.with_context(no_vat_validation=True).create(
+            {
+                "name": "Foreign company",
+                "vat": "RO9454558",
+                "country_id": self.env.ref("base.ro").id,
+            }
+        )
+        # Not a valid German number: only the digits matter here.
+        self.env.flush_all()
+        self.env.cr.execute(
+            "UPDATE res_partner SET vat = 'DE9454558', country_id = %s WHERE id = %s",
+            [self.env.ref("base.de").id, partner.id],
+        )
+        partner.invalidate_recordset()
+        partner.with_context(no_vat_validation=False).check_vat_on_payment()
+        self.assertFalse(partner.l10n_ro_anaf_history)
+        self.assertFalse(partner.l10n_ro_vat_on_payment)
+
     def test_invoice_fp(self):
         """The VAT on payment fiscal position must be applied on programmatic
         creation (no onchange), for Romanian VAT-on-payment partners."""
