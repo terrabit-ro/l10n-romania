@@ -426,7 +426,7 @@ class TestBatchNegativeCompensation(TestROStockCommon):
                 )
                 second = self._prepare(product, self.location1, self.customers, 6.0)
                 moves = (first, reception, second)
-                self.env["stock.move"].concat(*(moves[i] for i in order))._action_done()
+                self.env["stock.move"].concat(moves[i] for i in order)._action_done()
                 self.assertAlmostEqual(-first.value, 240.0)
                 self.assertAlmostEqual(-second.value, 600.0)
                 self.assertAlmostEqual(self._expense(product), 840.0)
