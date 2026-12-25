@@ -608,14 +608,18 @@ average cost becomes 34.67 at the next valuation. Correct the value of
 the move itself (Adjust Valuation) and post the difference between the
 two stock accounts manually: the journal entry alone does not change
 the cost, and the value does not change the entry.</li>
-<li>Deliveries of FIFO products from the destination of such transfers
-that have a negative stock pending quantity although the goods were on
-hand. The next reception would post a compensation entry for them:
-clear their pending quantity and initial value before it. The two
-fields are read-only in the interface, so this needs an administrator
-with technical access. Check the value of these deliveries as well.
-The FIFO stock value of the destination can also change without a
-journal entry.</li>
+<li>Outgoing moves (deliveries, consumptions, transfers, returns) of FIFO
+products from the destination of such transfers, with a negative stock
+pending quantity larger than the real shortage. Before the next
+reception, reduce the pending quantity to the real shortage and the
+initial value in proportion, both to zero only if all the goods were
+on hand. Otherwise the reception posts a compensation entry for goods
+that were not missing. After an old transfer of 5 &#64; 40 with a demand
+of 3, a delivery of 7 was marked with 4 missing instead of 2: change 4
+to 2 and 160 to 80. The two fields are read-only in the form: use a
+server action or a script. Check the value of these moves as well. The
+FIFO stock value of the destination can also change without a journal
+entry.</li>
 </ul>
 <p>For the errors of a closed financial year, ask the accountant for the
 account and the period of the correction.</p>
