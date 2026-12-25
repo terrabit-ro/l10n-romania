@@ -222,10 +222,19 @@ Changelog
 
 Moves already done and the entries already posted are not changed. For
 the products received and delivered in the same validation, compare the
-stock account with the stock report and correct the difference manually.
+stock account with the stock report. Correct a difference with a
+justified journal entry, after the accountant has checked it.
 
-A single delivery covered by the stock on hand still keeps the cost
-before the reception validated with it.
+Not changed:
+
+- A single delivery covered by the stock on hand keeps the cost before
+  the reception validated with it.
+- Internal transfers take the stock on hand before the deliveries
+  validated with them, whatever the order of creation.
+- The average cost is the one of the company. When a delivery is over
+  the stock of one warehouse and another one, validated with it, is
+  covered by the stock of another warehouse, the stock account can
+  differ from the stock report.
 
 19.0.1.18.7
 -----------
