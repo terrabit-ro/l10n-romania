@@ -198,8 +198,10 @@ class StockMove(models.Model):
             self = self.with_context(  # noqa: PLW0642
                 l10n_ro_fifo_valued_move_ids=valued_ids
             )
+        deficits = self._l10n_ro_get_avg_neg_deficits()
         self = self.with_context(  # noqa: PLW0642
-            l10n_ro_avg_neg_deficits=self._l10n_ro_get_avg_neg_deficits(),
+            l10n_ro_avg_neg_deficits=deficits,
+            l10n_ro_avg_opening=self.browse(deficits)._l10n_ro_get_avg_opening(),
             l10n_ro_fifo_defer_compensation=True,
         )
         res = super(StockMove, self | moves_out_fifo_splitted)._action_done(
@@ -217,9 +219,11 @@ class StockMove(models.Model):
             lambda m: (m.date, m.id)
         )
         transfers = moves_in.filtered("is_out")
+        revalued_ids = self._l10n_ro_revalue_avg_deliveries()
         for move in moves_in - transfers:
             move.with_context(
-                l10n_ro_unposted_move_ids=self.ids
+                l10n_ro_unposted_move_ids=self.ids,
+                l10n_ro_avg_revalued_ids=revalued_ids,
             )._fifo_neg_apply_compensation()
         # Then the transfers, following the goods: one that brings goods in the
         # source of another one comes first.
@@ -238,10 +242,78 @@ class StockMove(models.Model):
             if move.product_id.cost_method == "average" and not move.account_move_id:
                 move._l10n_ro_revalue_avg_transfer(transfers)
             move.with_context(
-                l10n_ro_unposted_move_ids=self.ids
+                l10n_ro_unposted_move_ids=self.ids,
+                l10n_ro_avg_revalued_ids=revalued_ids,
             )._fifo_neg_apply_compensation()
             transfers -= move
         return super()._create_account_move()
+
+    def _l10n_ro_get_avg_opening(self):
+        """Quantity and average cost of the products before the validation, by
+        company and product."""
+        opening = {}
+        for move in self:
+            product = move.product_id.with_company(move.company_id)
+            opening[move.company_id.id, product.id] = (
+                product._with_valuation_context().qty_available,
+                product.standard_price,
+            )
+        return opening
+
+    def _l10n_ro_revalue_avg_deliveries(self):
+        """Value again the average cost deliveries that took more than the stock
+        on hand, at the average cost after the receptions validated together
+        with them. Returns their ids.
+
+        Core rebuilds the average cost from the moves ordered by date and id.
+        Only the receptions before the delivery in that order count, otherwise
+        the stock account would not keep the value of the remaining stock. The
+        ones after it correct the delivery like any later reception."""
+        opening = self.env.context.get("l10n_ro_avg_opening") or {}
+        revalued_ids = []
+        for delivery in self:
+            key = (delivery.company_id.id, delivery.product_id.id)
+            if (
+                key not in opening
+                or not delivery.is_out
+                or delivery.is_in
+                or not delivery.fifo_neg_pending_qty
+                or delivery.account_move_id
+            ):
+                continue
+            quantity, cost = opening[key]
+            has_reception = False
+            for move in self.sorted(lambda m: (m.date, m.id)):
+                if move == delivery:
+                    break
+                # A transfer does not change the quantity of the company
+                if (
+                    move.company_id != delivery.company_id
+                    or move.product_id != delivery.product_id
+                    or move.is_in == move.is_out
+                ):
+                    continue
+                move_qty = move._get_valued_qty()
+                if move.is_out:
+                    quantity -= move_qty
+                elif move_qty:
+                    # Same rule as `_run_avco`
+                    if quantity > 0:
+                        cost = (quantity * cost + move.value) / (quantity + move_qty)
+                    else:
+                        cost = move.value / move_qty
+                    quantity += move_qty
+                    has_reception = True
+            if not has_reception:
+                continue
+            delivery.write(
+                {
+                    "value": -cost * delivery._get_valued_qty(),
+                    "fifo_neg_origin_value": cost * delivery.fifo_neg_pending_qty,
+                }
+            )
+            revalued_ids.append(delivery.id)
+        return revalued_ids
 
     def _l10n_ro_revalue_avg_transfer(self, transfers_to_value):
         """Value again an average cost transfer that has no entry yet, once the
@@ -573,6 +645,7 @@ class StockMove(models.Model):
         if self.sudo().fifo_neg_compensation_move_ids or self.fifo_neg_compensated_qty:
             return
         unposted_ids = set(self.env.context.get("l10n_ro_unposted_move_ids", ()))
+        revalued_ids = set(self.env.context.get("l10n_ro_avg_revalued_ids", ()))
         location = self.location_dest_id
         if not location._should_be_valued():
             return
@@ -617,6 +690,11 @@ class StockMove(models.Model):
             ):
                 # `_l10n_ro_revalue_avg_transfer` values it afterwards, at a
                 # cost that already includes this move.
+                delta = 0
+            elif out_move.id in revalued_ids and (
+                self.is_out or (self.date, self.id) < (out_move.date, out_move.id)
+            ):
+                # Already at the average cost that includes these goods
                 delta = 0
             # 20.0: the value of an outgoing move is negative, but a move both
             # incoming and outgoing (internal transfer) is valued as incoming,

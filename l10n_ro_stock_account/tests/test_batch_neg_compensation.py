@@ -87,7 +87,14 @@ class TestBatchNegativeCompensation(TestROStockCommon):
             lambda m: m.location_dest_id == self.customers
         )
         self.assertAlmostEqual(sum(deliveries.mapped("quantity")), 6.0)
-        expected = on_hand * 40.0 + (6.0 - on_hand) * 100.0
+        if product.cost_method == "average":
+            # The average cost of the company, with the piece in location2
+            received = (1.0 + on_hand) * 40.0 + 600.0
+            expected = product.currency_id.round(received / (7.0 + on_hand) * 6.0)
+            product.invalidate_recordset()
+            self.assertAlmostEqual(received - expected, product.total_value, places=1)
+        else:
+            expected = on_hand * 40.0 + (6.0 - on_hand) * 100.0
         self.assertAlmostEqual(-sum(deliveries.mapped("value")), expected)
         self.assertAlmostEqual(self._expense(product), expected)
         self.assertAlmostEqual(self._stock(product), -expected)
@@ -156,23 +163,27 @@ class TestBatchNegativeCompensation(TestROStockCommon):
     def test_reception_corrects_only_once(self):
         """10 delivered with 6 received: 4 wait for the next reception, not for
         the next valuation of the same one (e.g. by its vendor bill)."""
-        for product in (self.product_avg, self.product_fifo):
+        # FIFO: 6 x 100 + 4 x 40; average: 10 x 100, the cost after the reception
+        for product, expected in (
+            (self.product_avg, 1000.0),
+            (self.product_fifo, 760.0),
+        ):
             with self.subTest(product=product.name):
-                self._prepare(
-                    product, self.suppliers, self.location2, 1.0, 40.0
-                )._action_done()
+                if product == self.product_fifo:
+                    self._prepare(
+                        product, self.suppliers, self.location2, 1.0, 40.0
+                    )._action_done()
                 reception = self._prepare(
                     product, self.suppliers, self.location1, 6.0, 100.0
                 )
                 delivery = self._prepare(product, self.location1, self.customers, 10.0)
                 (reception | delivery)._action_done()
                 self.assertAlmostEqual(delivery.fifo_neg_pending_qty, 4.0)
-                # 6 x 100 + 4 x 40
-                self.assertAlmostEqual(self._expense(product), 760.0)
+                self.assertAlmostEqual(self._expense(product), expected)
 
                 reception._set_value()
                 self.assertAlmostEqual(delivery.fifo_neg_pending_qty, 4.0)
-                self.assertAlmostEqual(self._expense(product), 760.0)
+                self.assertAlmostEqual(self._expense(product), expected)
 
                 self._prepare(
                     product, self.suppliers, self.location1, 4.0, 50.0
@@ -291,3 +302,74 @@ class TestBatchNegativeCompensation(TestROStockCommon):
                     self.assertAlmostEqual(moves["transfer"].value, 600.0)
                     self.assertAlmostEqual(-moves["delivery"].value, 600.0)
                     self.assertAlmostEqual(self._expense(product) - out_before, 600.0)
+
+    def _check_stock_account(self, product, received):
+        """What stays in the stock account is the value of the stock on hand."""
+        product.invalidate_recordset()
+        self.assertAlmostEqual(received + self._stock(product), product.total_value)
+
+    def test_average_delivery_shares_the_average_cost(self):
+        """3 on hand at 40, 6 received at 100 and 6 delivered. With the
+        reception first: 6 x (3 x 40 + 6 x 100) / 9. With the delivery first,
+        3 pieces remain at 100."""
+        for delivery_first, expected in ((False, 480.0), (True, 420.0)):
+            for reverse in (False, True):
+                with self.subTest(delivery_first=delivery_first, reverse=reverse):
+                    product = self.product_avg.copy()
+                    self._prepare(
+                        product, self.suppliers, self.location1, 3.0, 40.0
+                    )._action_done()
+                    if delivery_first:
+                        delivery = self._prepare(
+                            product, self.location1, self.customers, 6.0
+                        )
+                    reception = self._prepare(
+                        product, self.suppliers, self.location1, 6.0, 100.0
+                    )
+                    if not delivery_first:
+                        delivery = self._prepare(
+                            product, self.location1, self.customers, 6.0
+                        )
+                    moves = delivery | reception if reverse else reception | delivery
+                    moves._action_done()
+                    self.assertAlmostEqual(-delivery.value, expected)
+                    self.assertAlmostEqual(self._expense(product), expected)
+                    self.assertAlmostEqual(delivery.fifo_neg_pending_qty, 0.0)
+                    self._check_stock_account(product, 720.0)
+
+    def test_average_delivery_between_two_receptions(self):
+        """The reception after the delivery does not count in its cost, except
+        for the pieces still missing."""
+        for first_qty, expected in ((6.0, 480.0), (2.0, 370.0)):
+            with self.subTest(first_qty=first_qty):
+                product = self.product_avg.copy()
+                self._prepare(
+                    product, self.suppliers, self.location1, 3.0, 40.0
+                )._action_done()
+                first = self._prepare(
+                    product, self.suppliers, self.location1, first_qty, 100.0
+                )
+                delivery = self._prepare(product, self.location1, self.customers, 6.0)
+                second = self._prepare(
+                    product, self.suppliers, self.location1, 4.0, 50.0
+                )
+                (first | delivery | second)._action_done()
+                self.assertAlmostEqual(-delivery.value, expected)
+                self.assertAlmostEqual(delivery.fifo_neg_pending_qty, 0.0)
+                self._check_stock_account(product, 120.0 + first_qty * 100.0 + 200.0)
+
+    def test_average_delivery_partly_compensated(self):
+        """2 of the 3 missing pieces come with the delivery, the last one later:
+        6 x (3 x 40 + 2 x 100) / 5 = 384, then + 1 x (100 - 64)."""
+        product = self.product_avg
+        self._prepare(product, self.suppliers, self.location1, 3.0, 40.0)._action_done()
+        reception = self._prepare(product, self.suppliers, self.location1, 2.0, 100.0)
+        delivery = self._prepare(product, self.location1, self.customers, 6.0)
+        (reception | delivery)._action_done()
+        self.assertAlmostEqual(-delivery.value, 384.0)
+        self.assertAlmostEqual(delivery.fifo_neg_pending_qty, 1.0)
+        self._prepare(
+            product, self.suppliers, self.location1, 4.0, 100.0
+        )._action_done()
+        self.assertAlmostEqual(self._expense(product), 420.0)
+        self._check_stock_account(product, 720.0)

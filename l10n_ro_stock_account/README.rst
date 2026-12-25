@@ -249,6 +249,15 @@ Changelog
   source is valued after them, and what is still missing waits at that
   same cost.
 
+- A delivery of an average cost product that takes more than the stock
+  on hand, validated together with the reception, gets the average cost
+  after the reception for its whole quantity, as on 19.0: 3 on hand at
+  40, 6 received at 100 and 6 delivered cost 480, not 420. The stock
+  account keeps the value of the remaining stock. The average is the one
+  of the company, not of the warehouse. A reception created after the
+  delivery corrects only the missing pieces, in the order in which Odoo
+  computes the average cost.
+
 - Fix the 19.0.0.1.0 migration script marking
   ``l10n_ro_stock_account_notice`` as installed on databases where the
   module was not installed, so Odoo logged "Some modules are not loaded"
