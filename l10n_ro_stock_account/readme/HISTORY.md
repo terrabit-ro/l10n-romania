@@ -1,3 +1,40 @@
+## 19.0.1.18.7
+
+- Fix the FIFO cost of moves of the same product validated together from the same
+  location: each of them was valued from the first layer. With 4 @ 10 and 5 @ 20
+  in stock, two deliveries of 4 posted 80 instead of 120. What they took together
+  over the stock was not marked as negative stock and never compensated.
+- Fix the internal transfers whose quantity moved is not the demand of the move:
+  - for average cost products the demand was valued: a transfer without demand
+    had no value and no entry, a larger one was undervalued, and one done in part
+    without a backorder was overvalued;
+  - for FIFO products the value was correct, but the layer in the destination had
+    the demand as quantity, so a later delivery from there could get a wrong cost
+    or be marked as negative stock.
+- The cost of the source warehouse, used for the transfers of average cost
+  products, and the quantity on the stock entries are also based on the quantity
+  moved. After a reception larger than its demand the cost was too high.
+
+Moves already done and the entries already posted are not changed. Check after
+the update:
+
+- Deliveries, consumptions and transfers of the same FIFO product validated
+  together before the update: compare the current stock value with the stock
+  account and correct the difference manually.
+- Done internal transfers of average cost products with a quantity different from
+  the demand. Check them before the next transfers from the same warehouse: their
+  old value stays in the cost of the source warehouse, now divided by the real
+  quantity. After 10 @ 40 and an old transfer of 5 valued 120, the warehouse holds
+  280 for 5, so the next transfer goes out at 56 each. Correct the value of the
+  move itself and post the difference between the two stock accounts manually: the
+  journal entry alone does not change the cost, and the value does not change the
+  entry.
+- Deliveries of FIFO products from the destination of such transfers that have a
+  negative stock pending quantity although the goods were on hand: clear their
+  pending quantity and initial value before the next reception, which would post a
+  compensation entry for them. The FIFO stock value of the destination can also
+  change without a journal entry.
+
 ## 19.0.1.18.6
 
 - Fix the negative stock pending quantity of the moves of average cost products,

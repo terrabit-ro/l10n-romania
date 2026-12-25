@@ -16,3 +16,4 @@ from . import test_ro_stock_fifo_neg_compensation
 from . import test_ro_stock_fifo_origin_moves
 from . import test_ro_stock_fifo_product_value
 from . import test_ro_stock_neg_same_batch
+from . import test_ro_stock_batch_valuation
