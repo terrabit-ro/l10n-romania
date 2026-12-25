@@ -1,3 +1,10 @@
+## 19.0.1.18.9
+
+- Correct the checks to make after the updates to 19.0.1.18.6 and 19.0.1.18.7,
+  listed under those versions. The negative stock pending quantity of a move has to
+  be reduced to the real shortage, not always cleared: clearing it also loses the
+  compensation of the goods that were really missing. No change in the code.
+
 ## 19.0.1.18.8
 
 - Fix the cost of the deliveries of average cost products validated together with
@@ -49,22 +56,39 @@ Not changed:
 Moves already done and the entries already posted are not changed. Check after
 the update:
 
-- Deliveries, consumptions and transfers of the same FIFO product validated
-  together before the update: compare the current stock value with the stock
-  account and correct the difference manually.
+- Deliveries and consumptions of the same FIFO product validated together before
+  the update: compare the current stock value with the stock account and correct
+  the difference manually.
+- Transfers of the same FIFO product validated together before the update: correct
+  the value of the transfer itself (Adjust Valuation) and post the difference
+  between the two stock accounts, not on the expense account. When both locations
+  have the same stock account no entry is needed. This is enough only while the
+  goods are still in the destination: the deliveries made from there took over the
+  wrong cost, so correct their value too and post their part on the expense
+  account. With 4 @ 10 and 5 @ 20, two transfers of 4 had 40 + 40 instead of
+  40 + 80: when all those goods are sold, the missing 40 belongs to the expense.
 - Done internal transfers of average cost products with a quantity different from
-  the demand. Check them before the next transfers from the same warehouse: their
-  old value stays in the cost of the source warehouse, now divided by the real
-  quantity. After 10 @ 40 and an old transfer of 5 valued 120, the warehouse holds
-  280 for 5, so the next transfer goes out at 56 each. Correct the value of the
-  move itself and post the difference between the two stock accounts manually: the
-  journal entry alone does not change the cost, and the value does not change the
-  entry.
-- Deliveries of FIFO products from the destination of such transfers that have a
-  negative stock pending quantity although the goods were on hand: clear their
-  pending quantity and initial value before the next reception, which would post a
-  compensation entry for them. The FIFO stock value of the destination can also
-  change without a journal entry.
+  the demand. Correct them before the next transfer of the product from the source
+  or from the destination warehouse: their old value, now divided by the real
+  quantity, changes the cost of both warehouses. After 10 @ 40 and an old transfer
+  of 5 valued 120, the source warehouse holds 280 for 5 and the destination 120
+  for 5, so the next transfers go out at 56 and at 24 each. The average cost of the
+  company does not change. Correct the value of the move itself (Adjust Valuation)
+  and post the difference between the two stock accounts manually: the journal
+  entry alone does not change the cost, and the value does not change the entry.
+- Outgoing moves (deliveries, consumptions, transfers, returns) of FIFO products
+  from the destination of such transfers, with a negative stock pending quantity
+  larger than the real shortage. Before the next reception, reduce the pending
+  quantity to the real shortage and the initial value in proportion, both to zero
+  only if all the goods were on hand. Otherwise the reception posts a compensation
+  entry for goods that were not missing. After an old transfer of 5 @ 40 with a
+  demand of 3, a delivery of 7 was marked with 4 missing instead of 2: change 4 to
+  2 and 160 to 80. The two fields are read-only in the form: use a server action or
+  a script. Check the value of these moves as well. The FIFO stock value of the
+  destination can also change without a journal entry.
+
+For the errors of a closed financial year, ask the accountant for the account and
+the period of the correction.
 
 ## 19.0.1.18.6
 
@@ -93,10 +117,16 @@ the update:
 Moves already done and the entries already posted are not changed. Check after
 the update:
 
-- Done internal transfers of average cost products that still have a negative
-  stock pending quantity although the goods were on hand: the next reception at
-  another price still posts a compensation entry for them. Clear their pending
-  quantity and initial value before that reception.
+- Done internal transfers of average cost products that moved less than their
+  demand and still have a negative stock pending quantity larger than the real
+  shortage: the next reception at another price posts a compensation entry for
+  goods that were not missing. Before that reception, reduce the pending quantity
+  to the real shortage not covered yet and the initial value in proportion, both
+  to zero only if all the goods were on hand. With 6 @ 40 on hand, a transfer of 8
+  with a demand of 10 was marked with 4 missing instead of 2: change 4 to 2 and 160
+  to 80. The two fields are read-only in the form: use a server action or a script.
+  Done without a backorder, such a transfer also has the value of the demand, 400
+  instead of 320: correct it as described under 19.0.1.18.7.
 - Moves validated together before the update and not marked are not compensated
   by the next reception; correct the difference manually.
 - Compensation entries of receptions validated together with a delivery, or with
